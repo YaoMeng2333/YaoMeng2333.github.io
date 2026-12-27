@@ -1,2 +1,3 @@
 User-agent: *
 Allow: /
+Sitemap: https://yaomeng2333.github.io/sitemap.xml
