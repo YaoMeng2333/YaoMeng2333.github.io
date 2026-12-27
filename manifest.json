@@ -1,0 +1,9 @@
+{
+  "name": "Yōmu Journal · 妖夢手札",
+  "short_name": "Yōmu Journal",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#11121B",
+  "theme_color": "#8174D8",
+  "description": "A Little World of My Own."
+}

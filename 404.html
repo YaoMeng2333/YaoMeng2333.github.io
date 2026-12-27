@@ -1,25 +1,36 @@
----
-layout: default
-description: "你来到了没有知识的荒原 🙊"
-header-img: "img/404-bg.jpg"
-permalink: /404.html
----
-
-
-<!-- Page Header -->
-<header class="intro-header" style="background-image: url('{{ site.baseurl }}/{% if page.header-img %}{{ page.header-img }}{% else %}{{ site.header-img }}{% endif %}')">
-	<div class="container">
-		<div class="row">
-			<div class="col-lg-8 col-lg-offset-2 col-md-10 col-md-offset-1">
-				<div class="site-heading" id="tag-heading">
-					<h1>404</h1>
-					<span class="subheading">{{ page.description }}</span>
-				</div>
-			</div>
-		</div>
-	</div>
-</header>
-
-<script>
-	document.body.classList.add('page-fullscreen');
-</script>
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <base href="/">
+  <meta charset="UTF-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=Edge">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Yōmu Journal（妖夢手札），记录灵感、设计、技术探索与 Yōmu 项目的成长。">
+  <meta name="theme-color" content="#171827">
+  <meta name="color-scheme" content="dark light">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Yōmu Journal · 妖夢手札">
+  <meta property="og:description" content="A Little World of My Own. 把每一次创造，写成时间的形状。">
+  <meta property="og:site_name" content="Yōmu Journal">
+  <meta property="og:locale" content="zh_CN">
+  <meta name="robots" content="index, follow">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Yōmu Journal · 妖夢手札">
+  <meta name="twitter:description" content="A Little World of My Own. 把每一次创造，写成时间的形状。">
+  <title>Yōmu Journal · 妖夢手札</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="alternate" type="application/rss+xml" title="Yōmu Journal RSS" href="/feed.xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+</head>
+<body>
+  <noscript>
+    <main>
+      <h1>Yōmu Journal · 妖夢手札</h1>
+      <p>A Little World of My Own.</p>
+      <p>记录灵感、设计、技术探索与 Yōmu 项目的成长。</p>
+      <p>Designed &amp; Developed by 神楽坂妖夢</p>
+    </main>
+  </noscript>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>

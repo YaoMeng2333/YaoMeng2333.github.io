@@ -1,42 +1,36 @@
----
-layout: page
-description: "Thinking will not overcome fear but action will."
----
-
-{% for post in paginator.posts %}
-<div class="post-preview">
-    <a href="{{ post.url | prepend: site.baseurl }}">
-        <h2 class="post-title">
-            {{ post.title }}
-        </h2>
-        {% if post.subtitle %}
-        <h3 class="post-subtitle">
-            {{ post.subtitle }}
-        </h3>
-        {% endif %}
-        <div class="post-content-preview">
-            {{ post.content | strip_html | truncate:200 }}
-        </div>
-    </a>
-    <p class="post-meta">
-        Posted by {% if post.author %}{{ post.author }}{% else %}{{ site.title }}{% endif %} on {{ post.date | date: "%B %-d, %Y" }}
-    </p>
-</div>
-<hr>
-{% endfor %}
-
-<!-- Pager -->
-{% if paginator.total_pages > 1 %}
-<ul class="pager">
-    {% if paginator.previous_page %}
-    <li class="previous">
-        <a href="{{ paginator.previous_page_path | prepend: site.baseurl | replace: '//', '/' }}">&larr; Newer Posts</a>
-    </li>
-    {% endif %}
-    {% if paginator.next_page %}
-    <li class="next">
-        <a href="{{ paginator.next_page_path | prepend: site.baseurl | replace: '//', '/' }}">Older Posts &rarr;</a>
-    </li>
-    {% endif %}
-</ul>
-{% endif %}
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <base href="/">
+  <meta charset="UTF-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=Edge">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Yōmu Journal（妖夢手札），记录灵感、设计、技术探索与 Yōmu 项目的成长。">
+  <meta name="theme-color" content="#171827">
+  <meta name="color-scheme" content="dark light">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Yōmu Journal · 妖夢手札">
+  <meta property="og:description" content="A Little World of My Own. 把每一次创造，写成时间的形状。">
+  <meta property="og:site_name" content="Yōmu Journal">
+  <meta property="og:locale" content="zh_CN">
+  <meta name="robots" content="index, follow">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Yōmu Journal · 妖夢手札">
+  <meta name="twitter:description" content="A Little World of My Own. 把每一次创造，写成时间的形状。">
+  <title>Yōmu Journal · 妖夢手札</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="alternate" type="application/rss+xml" title="Yōmu Journal RSS" href="/feed.xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+</head>
+<body>
+  <noscript>
+    <main>
+      <h1>Yōmu Journal · 妖夢手札</h1>
+      <p>A Little World of My Own.</p>
+      <p>记录灵感、设计、技术探索与 Yōmu 项目的成长。</p>
+      <p>Designed &amp; Developed by 神楽坂妖夢</p>
+    </main>
+  </noscript>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>
