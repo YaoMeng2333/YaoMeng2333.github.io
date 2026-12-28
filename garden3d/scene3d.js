@@ -246,11 +246,13 @@ function mount(host, mode, opts) {
   ro.observe(host);
   resize();
 
-  let raf = 0, running = true;
+  let raf = 0, running = true, rafPending = false;
   const clock = new THREE.Clock();
   function frame() {
+    rafPending = false;
     if (!running) return;
     raf = requestAnimationFrame(frame);
+    rafPending = true;
     const dt = Math.min(clock.getDelta(), 0.05);
     if (!reduceMotion) {
       for (const s of spinners) s.obj.rotation[s.axis] += s.speed * dt;
@@ -265,12 +267,13 @@ function mount(host, mode, opts) {
       staticFrameDrawn = true;
       running = false;
       cancelAnimationFrame(raf);
+      rafPending = false;
     }
   }
   frame();
   function onVis() {
-    if (document.hidden) cancelAnimationFrame(raf);
-    else if (running) { clock.getDelta(); frame(); }
+    if (document.hidden) { cancelAnimationFrame(raf); rafPending = false; }
+    else if (running && !rafPending) { clock.getDelta(); frame(); }
   }
   document.addEventListener('visibilitychange', onVis);
 
@@ -278,6 +281,7 @@ function mount(host, mode, opts) {
     dispose() {
       running = false;
       cancelAnimationFrame(raf);
+      rafPending = false;
       ro.disconnect();
       document.removeEventListener('visibilitychange', onVis);
       el.removeEventListener('pointerdown', onDown);

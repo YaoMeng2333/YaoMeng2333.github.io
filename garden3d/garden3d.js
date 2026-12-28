@@ -427,13 +427,16 @@ function mount(host, data, opts) {
 
   let raf = 0;
   let running = true;
+  let rafPending = false;
   const clock = new THREE.Clock();
   let fpsFrames = 0;
   let fpsWindowStart = performance.now();
   const projected = new THREE.Vector3();
   function frame() {
+    rafPending = false;
     if (!running) return;
     raf = requestAnimationFrame(frame);
+    rafPending = true;
     const t = clock.getElapsedTime();
     if (pointers.size === 0 && (Math.abs(velTheta) > 0.00004 || Math.abs(velPhi) > 0.00004)) {
       theta += velTheta;
@@ -502,7 +505,8 @@ function mount(host, data, opts) {
   function onVisibility() {
     if (document.hidden) {
       cancelAnimationFrame(raf);
-    } else if (running) {
+      rafPending = false;
+    } else if (running && !rafPending) {
       clock.getDelta();
       frame();
     }
@@ -519,6 +523,7 @@ function mount(host, data, opts) {
     dispose() {
       running = false;
       cancelAnimationFrame(raf);
+      rafPending = false;
       resizeObserver.disconnect();
       document.removeEventListener('visibilitychange', onVisibility);
       el.removeEventListener('pointerdown', onPointerDown);
