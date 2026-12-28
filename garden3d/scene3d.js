@@ -291,6 +291,10 @@ function mount(host, mode, opts) {
         }
       });
       renderer.dispose();
+      // dispose() alone keeps the WebGL context alive; repeated
+      // mount/dispose (lab toggles, theme changes) would exhaust the
+      // browser's small context pool and blank older scenes.
+      if (renderer.forceContextLoss) renderer.forceContextLoss();
       host.replaceChildren();
     },
   };
