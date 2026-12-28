@@ -80,25 +80,25 @@ function mount(host, data, opts) {
   const nodes = data.nodes || [];
   const edges = data.edges || [];
 
-  scene.add(new THREE.AmbientLight(0xffffff, 0.85));
-  const key = new THREE.PointLight(0xffffff, 220, 0, 1.6);
+  scene.add(new THREE.AmbientLight(0xffffff, 1.1));
+  const key = new THREE.PointLight(0xffffff, 380, 0, 1.6);
   key.position.set(14, 10, 18);
   scene.add(key);
-  const rim = new THREE.PointLight(tertiary, 120, 0, 1.8);
+  const rim = new THREE.PointLight(tertiary, 240, 0, 1.8);
   rim.position.set(-16, -8, -12);
   scene.add(rim);
 
   const world = new THREE.Group();
   scene.add(world);
-  scene.fog = new THREE.FogExp2(0x0b0d1f, 0.0075);
+  scene.fog = new THREE.FogExp2(0x0b0d1f, 0.0042);
 
   // Nebula glow clouds + luminous core (full-scene atmosphere).
   {
     const tex = glowTexture();
     for (const [x, y, z, scale, color, opacity] of [
-      [-16, 7, -22, 42, primary, 0.16],
-      [18, -9, -26, 48, tertiary, 0.13],
-      [4, 16, -30, 38, primary, 0.10],
+      [-16, 7, -22, 52, primary, 0.32],
+      [18, -9, -26, 58, tertiary, 0.27],
+      [4, 16, -30, 46, primary, 0.21],
     ]) {
       const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
         map: tex, color, transparent: true, opacity,
@@ -111,15 +111,15 @@ function mount(host, data, opts) {
     const core = new THREE.Mesh(
       new THREE.SphereGeometry(0.85, 36, 26),
       new THREE.MeshStandardMaterial({
-        color: primary, emissive: primary, emissiveIntensity: 1.15,
+        color: primary, emissive: primary, emissiveIntensity: 2.1,
         roughness: 0.25, metalness: 0.2,
       }),
     );
     const coreGlow = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: tex, color: primary, transparent: true, opacity: 0.8,
+      map: tex, color: primary, transparent: true, opacity: 0.97,
       depthWrite: false, blending: THREE.AdditiveBlending,
     }));
-    coreGlow.scale.setScalar(6.5);
+    coreGlow.scale.setScalar(10.5);
     core.add(coreGlow);
     world.add(core);
     world.userData.core = core;
@@ -127,7 +127,7 @@ function mount(host, data, opts) {
 
   // Starfield backdrop.
   {
-    const count = [350, 700, 1200][tier];
+    const count = [800, 1500, 2400][tier]; // lab-maxed
     const pos = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
       const r = 34 + Math.random() * 26;
@@ -143,9 +143,9 @@ function mount(host, data, opts) {
       geo,
       new THREE.PointsMaterial({
         color: 0xbdc4ff,
-        size: 0.14,
+        size: 0.21,
         transparent: true,
-        opacity: 0.75,
+        opacity: 0.96,
         depthWrite: false,
       }),
     );
@@ -154,9 +154,9 @@ function mount(host, data, opts) {
 
   // Orbit rings (brand motif, true 3D circles at inclinations).
   for (const [r, tilt, color, opacity] of [
-    [RADIUS * 1.12, 0.42, tertiary, 0.35],
-    [RADIUS * 1.34, -0.3, primary, 0.28],
-    [RADIUS * 1.58, 0.16, tertiary, 0.18],
+    [RADIUS * 1.12, 0.42, tertiary, 0.68],
+    [RADIUS * 1.34, -0.3, primary, 0.55],
+    [RADIUS * 1.58, 0.16, tertiary, 0.42],
   ]) {
     const pts = [];
     for (let i = 0; i <= 160; i++) {
@@ -173,7 +173,7 @@ function mount(host, data, opts) {
   }
 
   // Node spheres + glow sprites + HTML labels.
-  const sphereGeo = new THREE.SphereGeometry(0.34, [16, 24, 36][tier], [12, 18, 26][tier]);
+  const sphereGeo = new THREE.SphereGeometry(0.44, [16, 24, 36][tier], [12, 18, 26][tier]);
   const glowTex = glowTexture();
   const meshes = [];
   const labels = [];
@@ -186,7 +186,7 @@ function mount(host, data, opts) {
         roughness: 0.32,
         metalness: 0.15,
         emissive: color,
-        emissiveIntensity: 0.55,
+        emissiveIntensity: 1.05,
       }),
     );
     mesh.position.set(node.x * RADIUS, node.y * RADIUS, node.z * RADIUS);
@@ -196,12 +196,12 @@ function mount(host, data, opts) {
         map: glowTex,
         color,
         transparent: true,
-        opacity: 0.65,
+        opacity: 0.9,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       }),
     );
-    glow.scale.setScalar(2.4);
+    glow.scale.setScalar(3.8);
     mesh.add(glow);
     world.add(mesh);
     meshes.push(mesh);
@@ -238,7 +238,7 @@ function mount(host, data, opts) {
       new THREE.LineBasicMaterial({
         color: primary,
         transparent: true,
-        opacity: 0.38,
+        opacity: 0.68,
       }),
     );
     world.add(edgeLines);
@@ -384,7 +384,7 @@ function mount(host, data, opts) {
       hovered = hit;
       el.style.cursor = hit ? 'pointer' : 'grab';
       meshes.forEach((m) => {
-        m.material.emissiveIntensity = m === hit ? 1.5 : 0.55;
+        m.material.emissiveIntensity = m === hit ? 2.6 : 1.05;
       });
     }
   });
@@ -434,7 +434,7 @@ function mount(host, data, opts) {
       velPhi *= 0.94;
       applyCamera();
     } else if (autoRotate && performance.now() - lastInteract > 2600) {
-      theta += 0.0016;
+      theta += 0.0034;
       applyCamera();
     }
     if (flyTo) {
@@ -444,7 +444,7 @@ function mount(host, data, opts) {
       applyCamera();
     }
     if (!reduceMotion && world.userData.core) {
-      world.userData.core.scale.setScalar(1 + Math.sin(t * 1.3) * 0.05);
+      world.userData.core.scale.setScalar(1 + Math.sin(t * 1.3) * 0.13);
       world.userData.core.rotation.y = t * 0.12;
     }
     // FPS-adaptive downgrade: sustained <30fps drops a tier.
@@ -462,7 +462,7 @@ function mount(host, data, opts) {
     }
     if (!reduceMotion) {
       meshes.forEach((mesh, i) => {
-        const s = 1 + Math.sin(t * 1.7 + i * 1.31) * 0.08;
+        const s = 1 + Math.sin(t * 1.7 + i * 1.31) * 0.17;
         mesh.scale.setScalar(s);
       });
     }

@@ -44,11 +44,11 @@ function mount(host, mode, opts) {
   const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 120);
   camera.position.set(0, 1.6, mode === 'nebula' ? 30 : 15);
   camera.lookAt(0, 0, 0);
-  scene.add(new THREE.AmbientLight(0xffffff, 0.8));
-  const key = new THREE.PointLight(0xffffff, 260, 0, 1.6);
+  scene.add(new THREE.AmbientLight(0xffffff, 1.05));
+  const key = new THREE.PointLight(0xffffff, 420, 0, 1.6);
   key.position.set(12, 9, 16);
   scene.add(key);
-  const rim = new THREE.PointLight(tertiary, 150, 0, 1.8);
+  const rim = new THREE.PointLight(tertiary, 280, 0, 1.8);
   rim.position.set(-14, -7, -10);
   scene.add(rim);
 
@@ -59,7 +59,7 @@ function mount(host, mode, opts) {
 
   // Starfield (all modes).
   {
-    const count = [400, 800, 1400][tier];
+    const count = [950, 1750, 2800][tier]; // lab-maxed starfield
     const pos = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
       const r = 30 + Math.random() * 30;
@@ -72,22 +72,22 @@ function mount(host, mode, opts) {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     world.add(new THREE.Points(geo, new THREE.PointsMaterial({
-      color: 0xbdc4ff, size: 0.13, transparent: true, opacity: 0.8, depthWrite: false,
+      color: 0xbdc4ff, size: 0.2, transparent: true, opacity: 0.96, depthWrite: false,
     })));
   }
   // Nebula clouds.
   for (const [x, y, z, s, color, o] of [
-    [-13, 6, -20, 36, primary, 0.18], [15, -8, -24, 42, tertiary, 0.14],
-    [2, 13, -28, 32, primary, 0.11], [-4, -14, -22, 30, tertiary, 0.10],
+    [-13, 6, -20, 44, primary, 0.36], [15, -8, -24, 52, tertiary, 0.30],
+    [2, 13, -28, 40, primary, 0.24], [-4, -14, -22, 38, tertiary, 0.22],
   ]) {
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: tex, color, transparent: true, opacity: mode === 'nebula' ? o : o * 0.35,
+      map: tex, color, transparent: true, opacity: mode === 'nebula' ? o : o * 0.62,
       depthWrite: false, blending: THREE.AdditiveBlending,
     }));
     sp.position.set(x, y, z);
     sp.scale.setScalar(s);
     world.add(sp);
-    spinners.push({ obj: sp, speed: 0.008, axis: 'z' });
+    spinners.push({ obj: sp, speed: 0.02, axis: 'z' });
   }
 
   function orbitRing(r, tilt, color, opacity) {
@@ -111,15 +111,15 @@ function mount(host, mode, opts) {
     const sat = new THREE.Mesh(
       new THREE.SphereGeometry(size, 24, 18),
       new THREE.MeshStandardMaterial({
-        color, emissive: color, emissiveIntensity: 0.7, roughness: 0.3,
+        color, emissive: color, emissiveIntensity: 1.5, roughness: 0.3,
       }),
     );
     sat.position.set(r, 0, 0);
     const glow = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: tex, color, transparent: true, opacity: 0.7,
+      map: tex, color, transparent: true, opacity: 0.92,
       depthWrite: false, blending: THREE.AdditiveBlending,
     }));
-    glow.scale.setScalar(size * 7);
+    glow.scale.setScalar(size * 11);
     sat.add(glow);
     pivot.add(sat);
     world.add(pivot);
@@ -131,22 +131,22 @@ function mount(host, mode, opts) {
       new THREE.SphereGeometry(3.1, [32, 48, 64][tier], [24, 36, 48][tier]),
       new THREE.MeshStandardMaterial({
         color: primary, roughness: 0.42, metalness: 0.18,
-        emissive: primary, emissiveIntensity: 0.16,
+        emissive: primary, emissiveIntensity: 0.45,
       }),
     );
     world.add(planet);
-    spinners.push({ obj: planet, speed: 0.05, axis: 'y' });
+    spinners.push({ obj: planet, speed: 0.13, axis: 'y' });
     // Atmosphere shell.
     const atmo = new THREE.Mesh(
       new THREE.SphereGeometry(3.38, 48, 36),
       new THREE.MeshBasicMaterial({
-        color: tertiary, transparent: true, opacity: 0.13,
+        color: tertiary, transparent: true, opacity: 0.32,
         side: THREE.BackSide, blending: THREE.AdditiveBlending, depthWrite: false,
       }),
     );
     world.add(atmo);
     // Surface sparkle points.
-    const n = [300, 600, 1000][tier];
+    const n = [700, 1300, 2100][tier];
     const pos = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) {
       const th = Math.random() * Math.PI * 2;
@@ -158,20 +158,20 @@ function mount(host, mode, opts) {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     const sparkle = new THREE.Points(geo, new THREE.PointsMaterial({
-      color: 0xffffff, size: 0.05, transparent: true, opacity: 0.85, depthWrite: false,
+      color: 0xffffff, size: 0.085, transparent: true, opacity: 0.98, depthWrite: false,
     }));
     world.add(sparkle);
-    spinners.push({ obj: sparkle, speed: 0.05, axis: 'y' });
-    orbitRing(4.6, 0.42, tertiary, 0.5);
-    orbitRing(5.6, -0.3, primary, 0.4);
-    orbitRing(6.7, 0.16, tertiary, 0.28);
-    satellite(4.6, 0.3, tertiary, 0.35, 0.42);
-    satellite(5.6, 0.22, primary, -0.24, -0.3);
-    satellite(6.7, 0.17, tertiary, 0.16, 0.16);
+    spinners.push({ obj: sparkle, speed: 0.13, axis: 'y' });
+    orbitRing(4.6, 0.42, tertiary, 0.88);
+    orbitRing(5.6, -0.3, primary, 0.72);
+    orbitRing(6.7, 0.16, tertiary, 0.56);
+    satellite(4.6, 0.42, tertiary, 0.62, 0.42);
+    satellite(5.6, 0.32, primary, -0.45, -0.3);
+    satellite(6.7, 0.26, tertiary, 0.3, 0.16);
   } else if (mode === 'brand') {
     // Bow / orbit emblem: twin torus loops + luminous core.
     const mat = new THREE.MeshStandardMaterial({
-      color: primary, emissive: primary, emissiveIntensity: 0.45,
+      color: primary, emissive: primary, emissiveIntensity: 1.0,
       roughness: 0.28, metalness: 0.35,
     });
     const left = new THREE.Mesh(new THREE.TorusGeometry(1.9, 0.34, 24, 72), mat);
@@ -179,29 +179,29 @@ function mount(host, mode, opts) {
     left.rotation.set(0.5, 0.65, 0.4);
     const right = new THREE.Mesh(new THREE.TorusGeometry(1.9, 0.34, 24, 72),
       new THREE.MeshStandardMaterial({
-        color: tertiary, emissive: tertiary, emissiveIntensity: 0.45,
+        color: tertiary, emissive: tertiary, emissiveIntensity: 1.0,
         roughness: 0.28, metalness: 0.35,
       }));
     right.position.x = 1.85;
     right.rotation.set(-0.5, -0.65, -0.4);
     const core = new THREE.Mesh(new THREE.SphereGeometry(0.85, 36, 26),
       new THREE.MeshStandardMaterial({
-        color: 0xffffff, emissive: primary, emissiveIntensity: 1.1, roughness: 0.2,
+        color: 0xffffff, emissive: primary, emissiveIntensity: 2.0, roughness: 0.2,
       }));
     const glow = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: tex, color: primary, transparent: true, opacity: 0.85,
+      map: tex, color: primary, transparent: true, opacity: 0.97,
       depthWrite: false, blending: THREE.AdditiveBlending,
     }));
-    glow.scale.setScalar(7);
+    glow.scale.setScalar(11);
     core.add(glow);
     const emblem = new THREE.Group();
     emblem.add(left, right, core);
     world.add(emblem);
-    spinners.push({ obj: emblem, speed: 0.22, axis: 'y' });
-    orbitRing(5.2, 0.42, tertiary, 0.45);
-    orbitRing(6.3, -0.28, primary, 0.32);
-    satellite(5.2, 0.24, tertiary, 0.3, 0.42);
-    satellite(6.3, 0.18, primary, -0.2, -0.28);
+    spinners.push({ obj: emblem, speed: 0.48, axis: 'y' });
+    orbitRing(5.2, 0.42, tertiary, 0.85);
+    orbitRing(6.3, -0.28, primary, 0.66);
+    satellite(5.2, 0.36, tertiary, 0.55, 0.42);
+    satellite(6.3, 0.28, primary, -0.38, -0.28);
   }
   // nebula mode: starfield + clouds only, pointer parallax below.
 
@@ -212,13 +212,13 @@ function mount(host, mode, opts) {
   function onDown(e) { dragging = true; lastX = e.clientX; lastY = e.clientY; }
   function onMove(e) {
     if (mode === 'nebula') {
-      targetRotY = (e.clientX / window.innerWidth - 0.5) * 0.35;
-      targetRotX = (e.clientY / window.innerHeight - 0.5) * 0.22;
+      targetRotY = (e.clientX / window.innerWidth - 0.5) * 0.85;
+      targetRotX = (e.clientY / window.innerHeight - 0.5) * 0.55;
       return;
     }
     if (!dragging) return;
-    targetRotY += (e.clientX - lastX) * 0.008;
-    targetRotX = Math.max(-0.9, Math.min(0.9, targetRotX + (e.clientY - lastY) * 0.008));
+    targetRotY += (e.clientX - lastX) * 0.015;
+    targetRotX = Math.max(-1.2, Math.min(1.2, targetRotX + (e.clientY - lastY) * 0.015));
     lastX = e.clientX; lastY = e.clientY;
   }
   function onUp() { dragging = false; }
@@ -249,10 +249,10 @@ function mount(host, mode, opts) {
     const dt = Math.min(clock.getDelta(), 0.05);
     if (!reduceMotion) {
       for (const s of spinners) s.obj.rotation[s.axis] += s.speed * dt;
-      if (!dragging && mode !== 'nebula') targetRotY += dt * 0.07;
+      if (!dragging && mode !== 'nebula') targetRotY += dt * 0.17;
     }
-    rotY += (targetRotY - rotY) * 0.06;
-    rotX += (targetRotX - rotX) * 0.06;
+    rotY += (targetRotY - rotY) * 0.11;
+    rotX += (targetRotX - rotX) * 0.11;
     world.rotation.y = rotY;
     world.rotation.x = rotX;
     renderer.render(scene, camera);
