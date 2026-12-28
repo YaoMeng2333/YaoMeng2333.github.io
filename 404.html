@@ -26,6 +26,19 @@
   <meta property="og:image" content="/og/default.svg">
   <meta name="twitter:image" content="/og/default.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
+  <style>
+    /* Print: the Flutter canvas cannot paginate; point readers to the
+       static article pages, which carry full print styles. */
+    @media print {
+      body { background: #fff !important; }
+      flt-glass-pane, flutter-view { display: none !important; }
+      body::after {
+        content: "Yōmu Journal · 妖夢手札 — 打印请打开文章的静态页面（/journal/<slug>/）后使用浏览器打印，正文将以黑白分页排版输出。";
+        display: block; padding: 24px; color: #111;
+        font: 14px/1.8 sans-serif;
+      }
+    }
+  </style>
 <link rel="canonical" href="https://yaomeng2333.github.io/">
 <meta property="og:url" content="https://yaomeng2333.github.io/">
 </head>
@@ -101,6 +114,6 @@
       }, 1000);
     })();
   </script>
-  <script src="flutter_bootstrap.js?v=cdec78d7" async></script>
+  <script src="flutter_bootstrap.js?v=09d1029f" async></script>
 </body>
 </html>
