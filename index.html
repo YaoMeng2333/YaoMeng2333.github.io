@@ -35,6 +35,53 @@
       <p>Designed &amp; Developed by 神楽坂妖夢</p>
     </main>
   </noscript>
+  <script>
+    // Self-heal stale-cache version mixing: after a deploy, HTTP caches can
+    // briefly serve a new index with old JS parts (or vice versa), which
+    // breaks deferred-page loading. If Flutter has not booted shortly, or a
+    // chunk fails to load, clear service workers + Cache Storage and reload
+    // once with a cache-busting query (session-guarded against loops).
+    (function () {
+      var KEY = 'yomu-cache-healed';
+      function heal(reason) {
+        try {
+          if (sessionStorage.getItem(KEY)) return;
+          sessionStorage.setItem(KEY, reason);
+        } catch (e) { return; }
+        var jobs = [];
+        if ('serviceWorker' in navigator) {
+          jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) {
+            return Promise.all(rs.map(function (r) { return r.unregister(); }));
+          }).catch(function () {}));
+        }
+        if (window.caches) {
+          jobs.push(caches.keys().then(function (ks) {
+            return Promise.all(ks.map(function (k) { return caches.delete(k); }));
+          }).catch(function () {}));
+        }
+        Promise.all(jobs).then(function () {
+          var url = new URL(location.href);
+          url.searchParams.set('v', Date.now().toString(36));
+          location.replace(url.toString());
+        });
+      }
+      window.addEventListener('error', function (e) {
+        var t = e && e.target;
+        if (t && (t.tagName === 'SCRIPT' || t.tagName === 'LINK')) {
+          heal('resource');
+        }
+      }, true);
+      window.addEventListener('unhandledrejection', function (e) {
+        var msg = String((e && e.reason && e.reason.message) || e.reason || '');
+        if (/part\.js|chunk|Loading|import/i.test(msg)) heal('chunk');
+      });
+      setTimeout(function () {
+        if (!document.querySelector('flutter-view, flt-glass-pane, canvas')) {
+          heal('boot-timeout');
+        }
+      }, 25000);
+    })();
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>
