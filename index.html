@@ -70,21 +70,33 @@
       }
       window.addEventListener('error', function (e) {
         var t = e && e.target;
-        if (t && (t.tagName === 'SCRIPT' || t.tagName === 'LINK')) {
+        // Only engine entrypoints: a favicon/manifest/font failure must
+        // not trigger a cache-clearing reload.
+        if (t && t.tagName === 'SCRIPT' &&
+            /flutter_bootstrap\.js|main\.dart\.js/.test(t.src || '')) {
           heal('resource');
         }
       }, true);
       window.addEventListener('unhandledrejection', function (e) {
         var msg = String((e && e.reason && e.reason.message) || e.reason || '');
-        if (/part\.js|chunk|Loading|import/i.test(msg)) heal('chunk');
+        if (/DeferredLoadException|part\.js.*failed|Loading.*part\.js/i.test(msg)) {
+          heal('chunk');
+        }
       });
-      setTimeout(function () {
-        if (!document.querySelector('flutter-view, flt-glass-pane, canvas')) {
+      var bootChecks = 0;
+      var bootTimer = setInterval(function () {
+        if (document.querySelector('flutter-view, flt-glass-pane')) {
+          // Booted fine: re-arm the guard so a LATER deploy in this same
+          // session can self-heal again instead of being blocked forever.
+          try { sessionStorage.removeItem(KEY); } catch (e) {}
+          clearInterval(bootTimer);
+        } else if (++bootChecks >= 25) {
+          clearInterval(bootTimer);
           heal('boot-timeout');
         }
-      }, 25000);
+      }, 1000);
     })();
   </script>
-  <script src="flutter_bootstrap.js" async></script>
+  <script src="flutter_bootstrap.js?v=cafe0de6" async></script>
 </body>
 </html>
