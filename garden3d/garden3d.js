@@ -189,7 +189,12 @@ function mount(host, data, opts) {
         emissiveIntensity: 0.8,
       }),
     );
-    mesh.position.set(node.x * RADIUS, node.y * RADIUS, node.z * RADIUS);
+    const finite = (v) => (Number.isFinite(v) ? v : 0);
+    mesh.position.set(
+      finite(node.x) * RADIUS,
+      finite(node.y) * RADIUS,
+      finite(node.z) * RADIUS,
+    );
     mesh.userData = { slug: node.slug, year: node.year, index: i };
     const glow = new THREE.Sprite(
       new THREE.SpriteMaterial({
@@ -351,6 +356,7 @@ function mount(host, data, opts) {
   const raycaster = new THREE.Raycaster();
   function pickMesh(e) {
     const rect = el.getBoundingClientRect();
+    if (!(rect.width > 0) || !(rect.height > 0)) return null;
     const ndc = new THREE.Vector2(
       ((e.clientX - rect.left) / rect.width) * 2 - 1,
       -((e.clientY - rect.top) / rect.height) * 2 + 1,
@@ -377,7 +383,7 @@ function mount(host, data, opts) {
     }
   }
 
-  el.addEventListener('pointermove', (e) => {
+  function onHoverMove(e) {
     if (e.buttons !== 0 || e.pointerType !== 'mouse') return;
     const hit = pickMesh(e);
     if (hit !== hovered) {
@@ -387,14 +393,16 @@ function mount(host, data, opts) {
         m.material.emissiveIntensity = m === hit ? 2.0 : 0.8;
       });
     }
-  });
-  el.addEventListener('dblclick', (e) => {
+  }
+  function onDblClick(e) {
     const hit = pickMesh(e);
     if (hit) {
       flyTo = { target: hit.position.clone(), distance: 15 };
       lastInteract = performance.now();
     }
-  });
+  }
+  el.addEventListener('pointermove', onHoverMove);
+  el.addEventListener('dblclick', onDblClick);
   el.addEventListener('pointerdown', onPointerDown);
   el.addEventListener('pointermove', onPointerMove);
   el.addEventListener('pointerup', onPointerUp);
@@ -515,6 +523,8 @@ function mount(host, data, opts) {
       document.removeEventListener('visibilitychange', onVisibility);
       el.removeEventListener('pointerdown', onPointerDown);
       el.removeEventListener('pointermove', onPointerMove);
+      el.removeEventListener('pointermove', onHoverMove);
+      el.removeEventListener('dblclick', onDblClick);
       el.removeEventListener('pointerup', onPointerUp);
       el.removeEventListener('pointercancel', onPointerUp);
       el.removeEventListener('wheel', onWheel);

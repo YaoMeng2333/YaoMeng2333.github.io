@@ -62,7 +62,11 @@
             return Promise.all(ks.map(function (k) { return caches.delete(k); }));
           }).catch(function () {}));
         }
-        Promise.all(jobs).then(function () {
+        // Never let a hung service-worker/cache job block the heal.
+        var timeout = new Promise(function (resolve) {
+          setTimeout(resolve, 3000);
+        });
+        Promise.race([Promise.all(jobs), timeout]).then(function () {
           var url = new URL(location.href);
           url.searchParams.set('v', Date.now().toString(36));
           location.replace(url.toString());
@@ -97,6 +101,6 @@
       }, 1000);
     })();
   </script>
-  <script src="flutter_bootstrap.js?v=583084e5" async></script>
+  <script src="flutter_bootstrap.js?v=48855b62" async></script>
 </body>
 </html>

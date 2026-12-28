@@ -212,8 +212,8 @@ function mount(host, mode, opts) {
   function onDown(e) { dragging = true; lastX = e.clientX; lastY = e.clientY; }
   function onMove(e) {
     if (mode === 'nebula') {
-      targetRotY = (e.clientX / window.innerWidth - 0.5) * 0.85;
-      targetRotX = (e.clientY / window.innerHeight - 0.5) * 0.55;
+      targetRotY = (e.clientX / Math.max(window.innerWidth, 1) - 0.5) * 0.85;
+      targetRotX = (e.clientY / Math.max(window.innerHeight, 1) - 0.5) * 0.55;
       return;
     }
     if (!dragging) return;
@@ -230,12 +230,17 @@ function mount(host, mode, opts) {
     window.addEventListener('pointerup', onUp);
   }
 
+  let staticFrameDrawn = false;
   function resize() {
     const w = Math.max(host.clientWidth, 1);
     const h = Math.max(host.clientHeight, 1);
     renderer.setSize(w, h);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    // setSize clears the canvas; in reduce-motion the loop has
+    // stopped after one static frame, so repaint it here or a
+    // window resize/rotation leaves a blank scene.
+    if (reduceMotion && staticFrameDrawn) renderer.render(scene, camera);
   }
   const ro = new ResizeObserver(resize);
   ro.observe(host);
@@ -256,7 +261,11 @@ function mount(host, mode, opts) {
     world.rotation.y = rotY;
     world.rotation.x = rotX;
     renderer.render(scene, camera);
-    if (reduceMotion) { running = false; cancelAnimationFrame(raf); }
+    if (reduceMotion) {
+      staticFrameDrawn = true;
+      running = false;
+      cancelAnimationFrame(raf);
+    }
   }
   frame();
   function onVis() {
@@ -271,6 +280,7 @@ function mount(host, mode, opts) {
       cancelAnimationFrame(raf);
       ro.disconnect();
       document.removeEventListener('visibilitychange', onVis);
+      el.removeEventListener('pointerdown', onDown);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       scene.traverse((obj) => {

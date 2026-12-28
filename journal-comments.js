@@ -11,6 +11,13 @@
   if (!apiBase || !slug || !list || !form || !status || !more) return;
 
   const pageSize = 50;
+  // A hung request must not pin the loading state forever.
+  function fetchWithTimeout(url, options) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 12000);
+    return fetch(url, { ...options, signal: controller.signal })
+      .finally(() => clearTimeout(timer));
+  }
   const comments = new Map();
   let offset = 0;
   let total = 0;
@@ -65,12 +72,15 @@
         roots.push(item);
       }
     }
-    const build = (item, ancestry = new Set()) => {
+    // Bounded depth like the Flutter renderer: a pathological reply
+    // chain must not overflow the call stack.
+    const build = (item, ancestry = new Set(), depth = 0) => {
       const id = Number(item.id);
       if (ancestry.has(id)) return element('article', 'comment', '检测到无效的回复关系。');
       const next = new Set(ancestry);
       next.add(id);
-      return renderComment(item, (children.get(id) || []).map((child) => build(child, next)));
+      const kids = depth >= 8 ? [] : (children.get(id) || []);
+      return renderComment(item, kids.map((child) => build(child, next, depth + 1)));
     };
     for (const item of roots) list.append(build(item));
   }
@@ -89,7 +99,7 @@
       const url = new URL(apiBase + '/api/v1/posts/' + encodeURIComponent(slug) + '/comments');
       url.searchParams.set('limit', String(pageSize));
       url.searchParams.set('offset', String(offset));
-      const response = await fetch(url, {
+      const response = await fetchWithTimeout(url, {
         headers: { Accept: 'application/json' },
         credentials: 'omit',
       });
@@ -182,7 +192,7 @@
       submit.disabled = true;
       replyStatus.textContent = '正在提交回复…';
       try {
-        const response = await fetch(apiBase + '/api/v1/posts/' + encodeURIComponent(slug) + '/comments', {
+        const response = await fetchWithTimeout(apiBase + '/api/v1/posts/' + encodeURIComponent(slug) + '/comments', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
           credentials: 'omit',
@@ -224,7 +234,7 @@
     submit.disabled = true;
     status.textContent = '正在提交评论…';
     try {
-      const response = await fetch(apiBase + '/api/v1/posts/' + encodeURIComponent(slug) + '/comments', {
+      const response = await fetchWithTimeout(apiBase + '/api/v1/posts/' + encodeURIComponent(slug) + '/comments', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         credentials: 'omit',
