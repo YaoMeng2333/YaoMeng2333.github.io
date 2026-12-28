@@ -127,7 +127,7 @@ function mount(host, data, opts) {
 
   // Starfield backdrop.
   {
-    const count = [800, 1500, 2400][tier]; // lab-maxed
+    const count = [600, 1100, 1800][tier];
     const pos = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
       const r = 34 + Math.random() * 26;
@@ -173,7 +173,7 @@ function mount(host, data, opts) {
   }
 
   // Node spheres + glow sprites + HTML labels.
-  const sphereGeo = new THREE.SphereGeometry(0.44, [16, 24, 36][tier], [12, 18, 26][tier]);
+  const sphereGeo = new THREE.SphereGeometry(0.40, [16, 24, 36][tier], [12, 18, 26][tier]);
   const glowTex = glowTexture();
   const meshes = [];
   const labels = [];
@@ -186,7 +186,7 @@ function mount(host, data, opts) {
         roughness: 0.32,
         metalness: 0.15,
         emissive: color,
-        emissiveIntensity: 1.05,
+        emissiveIntensity: 0.8,
       }),
     );
     mesh.position.set(node.x * RADIUS, node.y * RADIUS, node.z * RADIUS);
@@ -201,7 +201,7 @@ function mount(host, data, opts) {
         blending: THREE.AdditiveBlending,
       }),
     );
-    glow.scale.setScalar(3.8);
+    glow.scale.setScalar(3.1);
     mesh.add(glow);
     world.add(mesh);
     meshes.push(mesh);
@@ -238,7 +238,7 @@ function mount(host, data, opts) {
       new THREE.LineBasicMaterial({
         color: primary,
         transparent: true,
-        opacity: 0.68,
+        opacity: 0.55,
       }),
     );
     world.add(edgeLines);
@@ -384,7 +384,7 @@ function mount(host, data, opts) {
       hovered = hit;
       el.style.cursor = hit ? 'pointer' : 'grab';
       meshes.forEach((m) => {
-        m.material.emissiveIntensity = m === hit ? 2.6 : 1.05;
+        m.material.emissiveIntensity = m === hit ? 2.0 : 0.8;
       });
     }
   });
@@ -434,7 +434,7 @@ function mount(host, data, opts) {
       velPhi *= 0.94;
       applyCamera();
     } else if (autoRotate && performance.now() - lastInteract > 2600) {
-      theta += 0.0034;
+      theta += 0.0024;
       applyCamera();
     }
     if (flyTo) {
@@ -444,7 +444,7 @@ function mount(host, data, opts) {
       applyCamera();
     }
     if (!reduceMotion && world.userData.core) {
-      world.userData.core.scale.setScalar(1 + Math.sin(t * 1.3) * 0.13);
+      world.userData.core.scale.setScalar(1 + Math.sin(t * 1.3) * 0.09);
       world.userData.core.rotation.y = t * 0.12;
     }
     // FPS-adaptive downgrade: sustained <30fps drops a tier.
@@ -462,7 +462,7 @@ function mount(host, data, opts) {
     }
     if (!reduceMotion) {
       meshes.forEach((mesh, i) => {
-        const s = 1 + Math.sin(t * 1.7 + i * 1.31) * 0.17;
+        const s = 1 + Math.sin(t * 1.7 + i * 1.31) * 0.12;
         mesh.scale.setScalar(s);
       });
     }

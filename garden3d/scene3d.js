@@ -59,7 +59,7 @@ function mount(host, mode, opts) {
 
   // Starfield (all modes).
   {
-    const count = [950, 1750, 2800][tier]; // lab-maxed starfield
+    const count = [700, 1300, 2100][tier];
     const pos = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
       const r = 30 + Math.random() * 30;
@@ -81,13 +81,13 @@ function mount(host, mode, opts) {
     [2, 13, -28, 40, primary, 0.24], [-4, -14, -22, 38, tertiary, 0.22],
   ]) {
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: tex, color, transparent: true, opacity: mode === 'nebula' ? o : o * 0.62,
+      map: tex, color, transparent: true, opacity: mode === 'nebula' ? o : o * 0.48,
       depthWrite: false, blending: THREE.AdditiveBlending,
     }));
     sp.position.set(x, y, z);
     sp.scale.setScalar(s);
     world.add(sp);
-    spinners.push({ obj: sp, speed: 0.02, axis: 'z' });
+    spinners.push({ obj: sp, speed: 0.014, axis: 'z' });
   }
 
   function orbitRing(r, tilt, color, opacity) {
@@ -119,7 +119,7 @@ function mount(host, mode, opts) {
       map: tex, color, transparent: true, opacity: 0.92,
       depthWrite: false, blending: THREE.AdditiveBlending,
     }));
-    glow.scale.setScalar(size * 11);
+    glow.scale.setScalar(size * 9);
     sat.add(glow);
     pivot.add(sat);
     world.add(pivot);
@@ -131,11 +131,11 @@ function mount(host, mode, opts) {
       new THREE.SphereGeometry(3.1, [32, 48, 64][tier], [24, 36, 48][tier]),
       new THREE.MeshStandardMaterial({
         color: primary, roughness: 0.42, metalness: 0.18,
-        emissive: primary, emissiveIntensity: 0.45,
+        emissive: primary, emissiveIntensity: 0.32,
       }),
     );
     world.add(planet);
-    spinners.push({ obj: planet, speed: 0.13, axis: 'y' });
+    spinners.push({ obj: planet, speed: 0.09, axis: 'y' });
     // Atmosphere shell.
     const atmo = new THREE.Mesh(
       new THREE.SphereGeometry(3.38, 48, 36),
@@ -161,7 +161,7 @@ function mount(host, mode, opts) {
       color: 0xffffff, size: 0.085, transparent: true, opacity: 0.98, depthWrite: false,
     }));
     world.add(sparkle);
-    spinners.push({ obj: sparkle, speed: 0.13, axis: 'y' });
+    spinners.push({ obj: sparkle, speed: 0.09, axis: 'y' });
     orbitRing(4.6, 0.42, tertiary, 0.88);
     orbitRing(5.6, -0.3, primary, 0.72);
     orbitRing(6.7, 0.16, tertiary, 0.56);
@@ -171,7 +171,7 @@ function mount(host, mode, opts) {
   } else if (mode === 'brand') {
     // Bow / orbit emblem: twin torus loops + luminous core.
     const mat = new THREE.MeshStandardMaterial({
-      color: primary, emissive: primary, emissiveIntensity: 1.0,
+      color: primary, emissive: primary, emissiveIntensity: 0.75,
       roughness: 0.28, metalness: 0.35,
     });
     const left = new THREE.Mesh(new THREE.TorusGeometry(1.9, 0.34, 24, 72), mat);
@@ -179,25 +179,25 @@ function mount(host, mode, opts) {
     left.rotation.set(0.5, 0.65, 0.4);
     const right = new THREE.Mesh(new THREE.TorusGeometry(1.9, 0.34, 24, 72),
       new THREE.MeshStandardMaterial({
-        color: tertiary, emissive: tertiary, emissiveIntensity: 1.0,
+        color: tertiary, emissive: tertiary, emissiveIntensity: 0.75,
         roughness: 0.28, metalness: 0.35,
       }));
     right.position.x = 1.85;
     right.rotation.set(-0.5, -0.65, -0.4);
     const core = new THREE.Mesh(new THREE.SphereGeometry(0.85, 36, 26),
       new THREE.MeshStandardMaterial({
-        color: 0xffffff, emissive: primary, emissiveIntensity: 2.0, roughness: 0.2,
+        color: 0xffffff, emissive: primary, emissiveIntensity: 1.6, roughness: 0.2,
       }));
     const glow = new THREE.Sprite(new THREE.SpriteMaterial({
       map: tex, color: primary, transparent: true, opacity: 0.97,
       depthWrite: false, blending: THREE.AdditiveBlending,
     }));
-    glow.scale.setScalar(11);
+    glow.scale.setScalar(9);
     core.add(glow);
     const emblem = new THREE.Group();
     emblem.add(left, right, core);
     world.add(emblem);
-    spinners.push({ obj: emblem, speed: 0.48, axis: 'y' });
+    spinners.push({ obj: emblem, speed: 0.34, axis: 'y' });
     orbitRing(5.2, 0.42, tertiary, 0.85);
     orbitRing(6.3, -0.28, primary, 0.66);
     satellite(5.2, 0.36, tertiary, 0.55, 0.42);
