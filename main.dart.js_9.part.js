@@ -105,34 +105,34 @@ B=c[0]
 C=c[2]
 A=a.updateHolder(c[8],A)
 A.b1e.prototype={
-auf(d){var x=this.c
+auh(d){var x=this.c
 return d.Ne(this.d,x,x)},
 k(d){var x=this
 return"SliverGridGeometry("+C.c.aF(B.b(["scrollOffset: "+B.o(x.a),"crossAxisOffset: "+B.o(x.b),"mainAxisExtent: "+B.o(x.c),"crossAxisExtent: "+B.o(x.d)],y.x),", ")+")"}}
 A.b1f.prototype={}
 A.b1g.prototype={
-auA(d){var x=this.b
+auC(d){var x=this.b
 if(x>0)return Math.max(0,this.a*C.h.j_(d/x)-1)
 return 0},
-aMo(d){var x,w,v=this
+aMq(d){var x,w,v=this
 if(v.f){x=v.c
 w=v.e
 return v.a*x-d-w-(x-w)}return d},
 Rw(d){var x=this,w=x.a,v=C.f.bg(d,w)
-return new A.b1e(C.f.m4(d,w)*x.b,x.aMo(v*x.c),x.d,x.e)},
-amF(d){var x
+return new A.b1e(C.f.m4(d,w)*x.b,x.aMq(v*x.c),x.d,x.e)},
+amH(d){var x
 if(d===0)return 0
 x=this.b
 return x*(C.f.m4(d-1,this.a)+1)-(x-this.d)}}
 A.b1d.prototype={}
 A.af9.prototype={
-a58(d){var x=this,w=x.c,v=x.a,u=Math.max(0,d.w-w*(v-1))/v,t=u/x.d
+a59(d){var x=this,w=x.c,v=x.a,u=Math.max(0,d.w-w*(v-1))/v,t=u/x.d
 return new A.b1g(v,t+x.b,u+w,t,u,B.oT(d.x))}}
 A.Jy.prototype={
-k(d){return"crossAxisOffset="+B.o(this.w)+"; "+this.azm(0)}}
+k(d){return"crossAxisOffset="+B.o(this.w)+"; "+this.azo(0)}}
 A.adJ.prototype={
 fd(d){if(!(d.b instanceof A.Jy))d.b=new A.Jy(!1,null,null)},
-sauQ(d){var x,w,v=this
+sauS(d){var x,w,v=this
 if(v.e8===d)return
 x=!0
 if(B.M(d)===B.M(v.e8)){w=v.e8
@@ -148,14 +148,14 @@ a9.R8=!1
 x=a8.d
 w=x+a8.z
 v=w+a8.Q
-u=a6.e8.a58(a8)
+u=a6.e8.a59(a8)
 t=u.b
 s=t>1e-10?u.a*C.h.m4(w,t):0
-r=isFinite(v)?u.auA(v):a7
-if(a6.ae$!=null){q=a6.b7u(s)
-a6.G_(q,r!=null?a6.b7x(r):0)}else a6.G_(0,0)
+r=isFinite(v)?u.auC(v):a7
+if(a6.ae$!=null){q=a6.b7x(s)
+a6.G_(q,r!=null?a6.b7A(r):0)}else a6.G_(0,0)
 p=u.Rw(s)
-if(a6.ae$==null)if(!a6.alc(s,p.a)){o=u.amF(a9.gFX())
+if(a6.ae$==null)if(!a6.ale(s,p.a)){o=u.amH(a9.gFX())
 a6.dy=B.vr(a7,!1,a7,a7,o,0,0,o,a7)
 a9.GB()
 return}n=p.a
@@ -172,7 +172,7 @@ t=y.t
 j=a7
 for(;k>=s;--k){i=u.Rw(k)
 h=i.c
-g=a6.bez(a8.Ne(i.d,h,h))
+g=a6.beC(a8.Ne(i.d,h,h))
 f=g.b
 f.toString
 t.a(f)
@@ -182,7 +182,7 @@ f.w=i.b
 if(j==null)j=g
 m=Math.max(m,e+h)}if(j==null){h=a6.ae$
 h.toString
-h.j7(p.auf(a8))
+h.j7(p.auh(a8))
 j=a6.ae$
 h=j.b
 h.toString
@@ -207,7 +207,7 @@ a1.toString
 a1=l.a(a1).b
 a1.toString
 a1=a1!==k}else a1=!0
-if(a1){g=a6.bey(a0,j)
+if(a1){g=a6.beB(a0,j)
 if(g==null){d=!0
 break}}else g.j7(a0)
 a1=g.b
@@ -223,22 +223,22 @@ t=t.b
 t.toString
 t=l.a(t).b
 t.toString
-a3=d?m:a9.aoh(a8,s,t,n,m)
+a3=d?m:a9.aoj(a8,s,t,n,m)
 a4=a6.Nv(a8,Math.min(x,n),m)
-a5=a6.ZV(a8,n,m)
+a5=a6.ZW(a8,n,m)
 a6.dy=B.vr(a5,a3>a4||x>0||a8.f!==0,a7,a7,a3,a4,0,a3,a7)
 if(a3===m)a9.R8=!0
 a9.GB()}}
 A.a8B.prototype={
-am1(d){return new A.af8(this.to,this.x1,null)}}
+am3(d){return new A.af8(this.to,this.x1,null)}}
 A.af8.prototype={
 b_(d){var x=new A.adJ(this.f,y.v.a(d),B.t(y.e,y.g),0,null,null,B.aG(y.d))
 x.aZ()
 return x},
-b8(d,e){e.sauQ(this.f)},
-a0U(d,e,f,g,h){var x
-this.azn(d,e,f,g,h)
-x=this.f.a58(d).amF(this.d.gAP())
+b8(d,e){e.sauS(this.f)},
+a0V(d,e,f,g,h){var x
+this.azp(d,e,f,g,h)
+x=this.f.a59(d).amH(this.d.gAP())
 return x}}
 var z=a.updateTypes([])
 A.aCd.prototype={
@@ -264,4 +264,4 @@ x(A.a8B,B.NC)
 x(A.af8,B.vu)})()
 B.EU(b.typeUniverse,JSON.parse('{"Jy":{"l_":[],"vt":[],"fz":["S"],"pG":[],"eb":[]},"adJ":{"yk":[],"fO":[],"aB":["S","l_"],"W":[],"aS":[],"aB.1":"l_","aB.0":"S"},"a8B":{"au":[],"k":[]},"af8":{"vu":[],"aP":[],"k":[]}}'))
 var y={d:B.a8("i7"),x:B.a8("x<j>"),g:B.a8("S"),z:B.a8("rX"),t:B.a8("Jy"),v:B.a8("Dk"),c:B.a8("l_"),e:B.a8("i")}};
-(a=>{a["UYXCivtG+gNc6UtQhcwQTlaPFGQ="]=a.current})($__dart_deferred_initializers__);
+(a=>{a["1GNIMT0EEa5KmHciSHaJmcOzPF0="]=a.current})($__dart_deferred_initializers__);
