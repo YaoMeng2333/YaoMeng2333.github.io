@@ -122121,7 +122121,7 @@ case 3:if(!(m<2)){s=5
 break}l=new A.aC($.aJ,o)
 k=new A.bu(l,n)
 j=h.document.createElement("script")
-i=m===0?"/cthulhu/cthulhu-audio.js?v=sine1":"/cthulhu/cthulhu-audio.js?v="+Date.now()
+i=m===0?"/cthulhu/cthulhu-audio.js?v=dread1":"/cthulhu/cthulhu-audio.js?v="+Date.now()
 j.src=i
 A.qs(j,"load",new A.bBH(k),!1,p)
 A.qs(j,"error",new A.bBI(k),!1,p)

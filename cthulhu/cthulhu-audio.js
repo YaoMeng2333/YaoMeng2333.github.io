@@ -1,35 +1,59 @@
 // Yōmu Journal — Cthulhu background whispers (first-party, procedural).
 //
-// PURE SINE SYNTHESIS — ZERO NOISE. No audio files, no noise buffers,
-// no buffer sources, no non-sine oscillators anywhere: every sound is
-// a sine partial with a smooth envelope. Filtered noise still hissed
-// （滋滋） at high volume on the reader's speaker after two de-hiss
-// rounds, so the noise itself is gone. A sine partial carries energy
-// at exactly one frequency; there is no broadband tail left to sizzle,
-// at any volume, on any speaker. The sea is a low sine cluster with
-// slow amplitude tides; a whisper is a small stack of gliding sine
-// formants with syllabic amplitude flutter — a voice through deep
-// water, with no consonant noise because there is no noise at all.
+// DREAD SYNTHESIS — PURE SINE, ZERO NOISE, NO SUB-BASS STACK.
+// The previous pure-sine version still read as 滋滋 at high volume
+// and, worse, sounded polite. Two separate faults, two fixes:
+//
+// 1. NO HISS, NO BUZZ. There is still no noise source anywhere (no
+//    buffers, no buffer sources, sine partials only), AND the old
+//    36–55 Hz sub-bass stack is gone: a phone speaker cannot move
+//    that air, so stacked sub partials intermodulate into an audible
+//    buzzing sizzle at high volume. Every fundamental now lives at
+//    or above ~46 Hz, the master chain high-passes at 42 Hz, and a
+//    1.15 kHz guard lowpass caps the top. Nothing broadband, nothing
+//    subsonic to rattle — nothing left to 滋.
+//
+// 2. ACTUALLY TERRIFYING. Horror here is psychoacoustic, not noisy:
+//    * a dissonant drone — minor second + tritone, detune drifting,
+//      so the bed never resolves and never sits still;
+//    * a Shepard descent — sine partials gliding down two octaves
+//      on staggered 36 s cycles, crossfaded so the fall never ends
+//      and never lands (the floor of the world sinking);
+//    * binaural whispers — two formant stacks, one at each ear,
+//      detuned a few Hz apart so the voice beats inside the skull,
+//      articulating irregular syllables (random envelope steps, not
+//      a metronomic tremolo), swelling close and then CUT to
+//      silence mid-breath (reverse envelope);
+//    * sometimes it answers itself from the opposite ear, lower;
+//    * before a whisper the whole bed ducks away — held breath —
+//      so the voice arrives out of near-silence;
+//    * a rare inharmonic bell toll and a long pitch-sagging groan;
+//    * an irregular heartbeat that occasionally skips or stumbles.
 //
 // Iron rules:
-// * Only starts from the SAN-warning confirm click (a user gesture), so
-//   browser autoplay policy is honoured, never fought.
+// * Only starts from the SAN-warning confirm click (a user gesture),
+//   so browser autoplay policy is honoured, never fought.
 // * Master gain is hard-capped (0.12); it can never blast.
-//   setMuted(true) ramps it to silence independently of the
-//   visual legend — horror must not hold the reader hostage.
+//   setMuted(true) ramps it to silence independently of the visual
+//   legend — horror must not hold the reader hostage.
 // * Every envelope starts and ends at zero with smooth ramps, so
-//   partials never click on or off.
+//   partials never click on or off. The whisper "cut" is an 80 ms
+//   ramp, felt as a severed breath, not a click.
 // * stop() releases everything paired: scheduler timer, visibility
 //   listener, every node, and the AudioContext itself (closed).
-// * Hidden tab suspends the context; visible resumes it if still running.
+//   Self-respawning Shepard voices check generation before rebirth.
+// * Hidden tab suspends the context; visible resumes it if running.
 // * Session-level only: nothing is persisted anywhere.
 (function () {
   'use strict';
 
   var MASTER_LEVEL = 0.12; // hard cap
+  var MIN_FREQ = 46; // no sub-bass stack to buzz a phone speaker
+  var MAX_FREQ = 1100; // nothing up where hiss lives
 
   var ctx = null;
   var master = null;
+  var bed = null; // drone + sea + Shepard; ducks before whispers
   var nodes = [];
   var timer = null;
   var running = false;
@@ -37,16 +61,24 @@
   var generation = 0;
   var seed = 13;
   var nextWhisperAt = 0;
+  var nextAnswerAt = 0;
+  var answerSide = 1;
   var nextHeartbeatAt = 0;
+  var nextBellAt = 0;
+  var nextGroanAt = 0;
 
-  // Deterministic pseudo-random 0..1 (same family as the visual layer),
-  // so behaviour is bounded and never metronomic.
+  // Deterministic pseudo-random 0..1 (same family as the visual
+  // layer), so behaviour is bounded and never metronomic.
   function rand() {
     seed = (seed * 2654435761) >>> 0;
     seed ^= seed >> 15;
     seed = (seed * 2246822519) >>> 0;
     seed ^= seed >> 13;
     return (seed & 0xffffff) / 0x1000000;
+  }
+
+  function clampFreq(f) {
+    return Math.max(MIN_FREQ, Math.min(MAX_FREQ, f));
   }
 
   function track(node) {
@@ -59,57 +91,62 @@
   function sineOsc(context, frequency) {
     var osc = context.createOscillator();
     osc.type = 'sine';
-    osc.frequency.value = frequency;
+    osc.frequency.value = clampFreq(frequency);
     return osc;
   }
 
+  // Dissonant drone: Bb1 + B1 (minor second) + tritone + fifth.
+  // Detune drifts on slow LFOs so the beating never settles.
   function drone(context, destination) {
     var gain = track(context.createGain());
-    gain.gain.value = 0.55;
+    gain.gain.value = 0.34;
     gain.connect(destination);
-    // Slow breathing of the whole drone (sine LFO, like everything).
-    var lfo = track(sineOsc(context, 0.07));
-    var lfoGain = track(context.createGain());
-    lfoGain.gain.value = 0.18;
-    lfo.connect(lfoGain);
-    lfoGain.connect(gain.gain);
-    lfo.start();
+    var breath = track(sineOsc(context, 0.06));
+    var breathDepth = track(context.createGain());
+    breathDepth.gain.value = 0.1;
+    breath.connect(breathDepth);
+    breathDepth.connect(gain.gain);
+    breath.start();
     var partials = [
-      [41.2, 0.6],
-      [55.0, 0.38],
-      [82.4, 0.07],
-      [61.7, 0.2],
+      [58.27, 0.5], // Bb1
+      [61.74, 0.42], // B1 — minor second against the root
+      [82.41, 0.3], // tritone
+      [87.31, 0.18], // fifth, too quiet to resolve anything
     ];
-    partials.forEach(function (p) {
+    partials.forEach(function (p, i) {
       var osc = track(sineOsc(context, p[0]));
-      osc.detune.value = (rand() - 0.5) * 14;
       var g = track(context.createGain());
       g.gain.value = p[1];
+      // Detune wander: ±18 cents on an incommensurate period.
+      var drift = track(sineOsc(context, 0.021 + i * 0.013));
+      var driftDepth = track(context.createGain());
+      driftDepth.gain.value = 18;
+      drift.connect(driftDepth);
+      driftDepth.connect(osc.detune);
       osc.connect(g);
       g.connect(gain);
       osc.start();
+      drift.start();
     });
   }
 
-  // The sea, without water noise: a low sine cluster whose partials
-  // swell and sink on independent slow tides. Beating between near
-  // partials gives the slow heave the noise swell used to fake.
+  // The sea as a low cluster a minor second apart, partials swelling
+  // on independent tides — heave without water noise, and nothing
+  // below 65 Hz to rattle the speaker.
   function sea(context, destination) {
     var gain = track(context.createGain());
-    gain.gain.value = 0.3;
+    gain.gain.value = 0.2;
     gain.connect(destination);
     var partials = [
-      [36.7, 0.34, 0.031],
-      [49.0, 0.3, 0.047],
-      [55.4, 0.18, 0.059],
-      [73.4, 0.14, 0.073],
-      [98.0, 0.07, 0.089],
+      [65.41, 0.3, 0.031],
+      [69.3, 0.26, 0.047], // minor second against 65.41
+      [98.0, 0.16, 0.059],
+      [103.83, 0.12, 0.073],
     ];
     partials.forEach(function (p) {
       var osc = track(sineOsc(context, p[0]));
       var g = track(context.createGain());
       g.gain.value = p[1] * 0.6;
-      // Tide: sine LFO swings this partial between 20% and 100%.
       var lfo = track(sineOsc(context, p[2]));
       var lfoGain = track(context.createGain());
       lfoGain.gain.value = p[1] * 0.4;
@@ -122,98 +159,167 @@
     });
   }
 
-  // One whisper swell: a stack of gliding sine formants that rises,
-  // almost speaks, and sinks again. Syllabic AM flutter articulates
-  // it; the partials glide like vowel formants shifting. No noise,
-  // so no sibilance and no hiss — only tone. Self-disconnecting.
-  function whisper(context, destination) {
+  // Shepard descent: one voice glides down two octaves over 36 s,
+  // gain peaking mid-fall and vanishing at both ends; five voices
+  // staggered by phase make the fall endless. It never lands.
+  var SHEPARD_PERIOD = 36;
+  function shepardVoice(context, destination, phase, gen) {
     var now = context.currentTime;
-    var duration = 2.8 + rand() * 1.8;
-    var parts = [];
-
-    // Envelope gain: smooth rise and fall, zero at both ends.
-    var env = context.createGain();
-    env.gain.setValueAtTime(0, now);
-    var peakGain = 0.13 + rand() * 0.07;
-    env.gain.linearRampToValueAtTime(peakGain, now + duration * 0.45);
-    env.gain.linearRampToValueAtTime(0, now + duration);
-    parts.push(env);
-
-    // Syllabic flutter on its own gain (0.3..1.0, never crosses zero,
-    // so the AM itself cannot click).
-    var amGain = context.createGain();
-    amGain.gain.value = 0.65;
-    var am = sineOsc(context, 2.1 + rand() * 1.6);
-    var amDepth = context.createGain();
-    amDepth.gain.value = 0.35;
-    am.connect(amDepth);
-    amDepth.connect(amGain.gain);
-    am.start(now);
-    am.stop(now + duration + 0.1);
-    env.connect(amGain);
-    parts.push(amGain, am, amDepth);
-
-    var out = amGain;
-    if (context.createStereoPanner) {
-      var pan = context.createStereoPanner();
-      pan.pan.value = (rand() - 0.5) * 1.2;
-      // Slow pan drift: it circles the reader, never sits still.
-      var panLfo = sineOsc(context, 0.09 + rand() * 0.08);
-      var panDepth = context.createGain();
-      panDepth.gain.value = 0.35;
-      panLfo.connect(panDepth);
-      panDepth.connect(pan.pan);
-      panLfo.start(now);
-      panLfo.stop(now + duration + 0.1);
-      amGain.connect(pan);
-      out = pan;
-      parts.push(pan, panLfo, panDepth);
+    var remaining = Math.max(1, (1 - phase) * SHEPARD_PERIOD);
+    var top = 760;
+    var startFreq = top * Math.pow(2, -2 * phase);
+    var endFreq = top / 4;
+    var osc = sineOsc(context, startFreq);
+    osc.frequency.setValueAtTime(clampFreq(startFreq), now);
+    osc.frequency.exponentialRampToValueAtTime(
+      clampFreq(endFreq), now + remaining);
+    var g = context.createGain();
+    // Raised-cosine-ish envelope sampled at phase points.
+    var peak = 0.05;
+    function envAt(ph) {
+      return peak * Math.sin(Math.PI * Math.min(1, Math.max(0, ph)));
     }
-    out.connect(destination);
-
-    // Formant partials: inharmonic sine stack, each gliding on its
-    // own slow path. Fundamental stays in the murmur band; the top
-    // partial is capped well below anything that could read as hiss.
-    var base = 240 + rand() * 220;
-    var ratios = [1, 2.02, 2.94, 4.1];
-    var weights = [0.52, 0.27, 0.14, 0.07];
-    var count = 3 + Math.floor(rand() * 2);
-    for (var i = 0; i < count; i++) {
-      var freq = Math.min(base * ratios[i], 1250);
-      var osc = sineOsc(context, freq * 0.82);
-      osc.frequency.setValueAtTime(freq * 0.82, now);
-      osc.frequency.exponentialRampToValueAtTime(
-        freq * (1.05 + rand() * 0.15), now + duration * 0.45);
-      osc.frequency.exponentialRampToValueAtTime(
-        freq * 0.68, now + duration);
-      var g = context.createGain();
-      g.gain.value = weights[i];
-      osc.connect(g);
-      g.connect(env);
-      osc.start(now);
-      osc.stop(now + duration + 0.1);
-      parts.push(osc, g);
-      if (i === count - 1) {
-        osc.onended = function () {
-          parts.forEach(function (n) {
-            try { n.disconnect(); } catch (e) { /* already gone */ }
-          });
-        };
+    g.gain.setValueAtTime(0, now);
+    g.gain.linearRampToValueAtTime(envAt(phase), now + 0.8);
+    var steps = 6;
+    for (var i = 1; i <= steps; i++) {
+      var ph = phase + (1 - phase) * (i / steps);
+      g.gain.linearRampToValueAtTime(
+        envAt(ph), now + remaining * (i / steps));
+    }
+    osc.connect(g);
+    g.connect(destination);
+    osc.onended = function () {
+      try { osc.disconnect(); g.disconnect(); } catch (e) { /* gone */ }
+      // Rebirth only if this exact awakening is still alive.
+      if (running && gen === generation && ctx === context) {
+        shepardVoice(context, destination, 0, gen);
       }
+    };
+    osc.start(now);
+    osc.stop(now + remaining + 0.1);
+  }
+
+  function shepard(context, destination, gen) {
+    for (var i = 0; i < 5; i++) {
+      shepardVoice(context, destination, i / 5, gen);
     }
   }
 
-  // A heartbeat from below: two soft sub thumps, pure sine.
-  function heartbeat(context, destination) {
+  // One whisper: binaural formant stacks (one per ear, detuned a
+  // few Hz so the voice beats inside the skull), irregular syllable
+  // envelope, vowel-formant glides, reverse cut to silence.
+  // side: -1 leans left, +1 leans right. Returns its duration.
+  function whisper(context, destination, side, lower) {
     var now = context.currentTime;
-    [0, 0.34].forEach(function (offset, index) {
-      var osc = sineOsc(context, 52);
-      osc.frequency.setValueAtTime(52, now + offset);
-      osc.frequency.exponentialRampToValueAtTime(31, now + offset + 0.3);
+    var duration = 2.6 + rand() * 2.0;
+    var parts = [];
+    var peakGain = (lower ? 0.13 : 0.17) + rand() * 0.05;
+
+    // Syllable envelope: random steps via setTargetAtTime — speech
+    // rhythm, not tremolo. Swells close, then cut mid-breath.
+    var env = context.createGain();
+    env.gain.setValueAtTime(0, now);
+    var t = now;
+    var level = 0.25;
+    while (t < now + duration - 0.5) {
+      var step = 0.16 + rand() * 0.3;
+      var swell = Math.min(1, (t - now) / (duration * 0.7) + 0.25);
+      level = peakGain * swell * (0.3 + rand() * 0.85);
+      env.gain.setTargetAtTime(level, t, 0.045);
+      t += step;
+    }
+    env.gain.setTargetAtTime(peakGain * 1.15, now + duration - 0.28, 0.05);
+    env.gain.cancelScheduledValues(now + duration - 0.08);
+    env.gain.setValueAtTime(peakGain * 1.15, now + duration - 0.08);
+    env.gain.linearRampToValueAtTime(0, now + duration); // severed
+    parts.push(env);
+
+    // Two ears. Each stack: 3 inharmonic formants gliding through
+    // vowel targets. Right stack sits ~3 Hz sharp: binaural beat.
+    var base = (lower ? 165 : 205) + rand() * 95;
+    var ratios = [1, 2.31, 3.72];
+    var weights = [0.55, 0.28, 0.15];
+    [-1, 1].forEach(function (ear) {
+      var out = destination;
+      if (context.createStereoPanner) {
+        var pan = context.createStereoPanner();
+        // Leaning side gets the nearer ear; the far ear still hears
+        // it inside the skull, quieter via its own gain below.
+        pan.pan.value = ear * 0.78;
+        var panLfo = sineOsc(context, 0.11 + rand() * 0.09);
+        var panDepth = context.createGain();
+        panDepth.gain.value = 0.18;
+        panLfo.connect(panDepth);
+        panDepth.connect(pan.pan);
+        panLfo.start(now);
+        panLfo.stop(now + duration + 0.1);
+        pan.connect(destination);
+        out = pan;
+        parts.push(pan, panLfo, panDepth);
+      }
+      var earGain = context.createGain();
+      earGain.gain.value = ear === side ? 1.0 : 0.55;
+      env.connect(earGain);
+      earGain.connect(out);
+      parts.push(earGain);
+      var beat = ear > 0 ? 3.1 : 0;
+      ratios.forEach(function (ratio, i) {
+        var f0 = clampFreq(base * ratio + beat);
+        var osc = sineOsc(context, f0 * 0.86);
+        // Vowel glide: rise, shift sideways, sag — never a straight
+        // line, never landing on a consonant (there are none).
+        osc.frequency.setValueAtTime(clampFreq(f0 * 0.86), now);
+        osc.frequency.exponentialRampToValueAtTime(
+          clampFreq(f0 * (1.04 + rand() * 0.1)), now + duration * 0.38);
+        osc.frequency.exponentialRampToValueAtTime(
+          clampFreq(f0 * (0.92 + rand() * 0.08)), now + duration * 0.72);
+        osc.frequency.exponentialRampToValueAtTime(
+          clampFreq(f0 * 0.74), now + duration);
+        var g = context.createGain();
+        g.gain.value = weights[i];
+        osc.connect(g);
+        g.connect(earGain);
+        osc.start(now);
+        osc.stop(now + duration + 0.1);
+        parts.push(osc, g);
+        if (ear > 0 && i === ratios.length - 1) {
+          osc.onended = function () {
+            parts.forEach(function (n) {
+              try { n.disconnect(); } catch (e) { /* already gone */ }
+            });
+          };
+        }
+      });
+    });
+    return duration;
+  }
+
+  // Held breath: duck the bed so the whisper arrives from silence,
+  // then let the deep creep back.
+  function duckBed(context, holdSeconds) {
+    if (!bed) return;
+    var now = context.currentTime;
+    bed.gain.cancelScheduledValues(now);
+    bed.gain.setValueAtTime(bed.gain.value, now);
+    bed.gain.linearRampToValueAtTime(0.22, now + 0.5);
+    bed.gain.setValueAtTime(0.22, now + holdSeconds);
+    bed.gain.linearRampToValueAtTime(1, now + holdSeconds + 2.2);
+  }
+
+  // A heartbeat from below: two soft thumps, pitch sagging, kept
+  // at/above 46 Hz so the speaker feels it without buzzing.
+  function heartbeat(context, destination, stumble) {
+    var now = context.currentTime;
+    var beats = stumble ? [0, 0.31, 0.52] : [0, 0.34];
+    beats.forEach(function (offset, index) {
+      var osc = sineOsc(context, 66);
+      osc.frequency.setValueAtTime(66, now + offset);
+      osc.frequency.exponentialRampToValueAtTime(46, now + offset + 0.3);
       var gain = context.createGain();
-      var peak = index === 0 ? 0.85 : 0.55;
+      var peak = index === 0 ? 0.62 : 0.42;
       gain.gain.setValueAtTime(0, now + offset);
-      gain.gain.linearRampToValueAtTime(peak, now + offset + 0.06);
+      gain.gain.linearRampToValueAtTime(peak, now + offset + 0.055);
       gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.38);
       osc.connect(gain);
       gain.connect(destination);
@@ -225,17 +331,120 @@
     });
   }
 
+  // Rare inharmonic bell toll from under the water: partials that
+  // agree on nothing, decaying far too long.
+  function bell(context, destination) {
+    var now = context.currentTime;
+    var partials = [
+      [196.0, 0.16],
+      [277.18, 0.11], // tritone against the root
+      [415.3, 0.07],
+      [587.33, 0.045],
+      [830.61, 0.025],
+    ];
+    partials.forEach(function (p, i) {
+      var osc = sineOsc(context, p[0]);
+      osc.detune.value = (rand() - 0.5) * 22;
+      var gain = context.createGain();
+      var decay = 7 - i * 1.1;
+      gain.gain.setValueAtTime(0, now);
+      gain.gain.linearRampToValueAtTime(p[1], now + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + decay);
+      var out = gain;
+      if (context.createStereoPanner) {
+        var pan = context.createStereoPanner();
+        pan.pan.value = (rand() - 0.5) * 1.4;
+        gain.connect(pan);
+        out = pan;
+      }
+      osc.connect(gain);
+      out.connect(destination);
+      osc.onended = function () {
+        try { osc.disconnect(); gain.disconnect(); out.disconnect(); }
+        catch (e) { /* gone */ }
+      };
+      osc.start(now);
+      osc.stop(now + decay + 0.1);
+    });
+  }
+
+  // A long groan: pitch sagging down a fourth, vibrato losing its
+  // regularity as it sinks, like something vast turning over.
+  function groan(context, destination) {
+    var now = context.currentTime;
+    var duration = 4.5 + rand() * 2.5;
+    var parts = [];
+    var env = context.createGain();
+    env.gain.setValueAtTime(0, now);
+    env.gain.linearRampToValueAtTime(0.14, now + duration * 0.35);
+    env.gain.linearRampToValueAtTime(0, now + duration);
+    env.connect(destination);
+    parts.push(env);
+    [1, 1.5, 2.02].forEach(function (ratio, i) {
+      var f0 = clampFreq(138 * ratio);
+      var osc = sineOsc(context, f0);
+      osc.frequency.setValueAtTime(f0, now);
+      osc.frequency.exponentialRampToValueAtTime(
+        clampFreq(f0 * 0.72), now + duration);
+      var vib = sineOsc(context, 4.6 - i * 0.7);
+      var vibDepth = context.createGain();
+      vibDepth.gain.value = 9 + i * 5; // cents, widening as it sinks
+      vib.connect(vibDepth);
+      vibDepth.connect(osc.detune);
+      var g = context.createGain();
+      g.gain.value = [0.6, 0.26, 0.13][i];
+      osc.connect(g);
+      g.connect(env);
+      osc.start(now);
+      osc.stop(now + duration + 0.1);
+      vib.start(now);
+      vib.stop(now + duration + 0.1);
+      parts.push(osc, g, vib, vibDepth);
+      if (i === 2) {
+        osc.onended = function () {
+          parts.forEach(function (n) {
+            try { n.disconnect(); } catch (e) { /* gone */ }
+          });
+        };
+      }
+    });
+  }
+
   function schedule() {
     if (!running || !ctx) return;
     var now = ctx.currentTime;
     if (now >= nextWhisperAt) {
-      whisper(ctx, master);
-      if (rand() < 0.4) whisper(ctx, master); // sometimes it answers itself
-      nextWhisperAt = now + 6 + rand() * 9;
+      var side = rand() < 0.5 ? -1 : 1;
+      duckBed(ctx, 3.2);
+      var dur = whisper(ctx, master, side, false);
+      // Sometimes it answers itself from the other ear, lower.
+      if (rand() < 0.45) {
+        answerSide = -side;
+        nextAnswerAt = now + dur + 0.4 + rand() * 1.2;
+      }
+      nextWhisperAt = now + 7 + rand() * 10;
+    }
+    if (nextAnswerAt && now >= nextAnswerAt) {
+      nextAnswerAt = 0;
+      whisper(ctx, master, answerSide, true);
     }
     if (now >= nextHeartbeatAt) {
-      heartbeat(ctx, master);
-      nextHeartbeatAt = now + 9 + rand() * 8;
+      var roll = rand();
+      if (roll < 0.14) {
+        // Skipped beat. The silence where it should be is the point.
+        nextHeartbeatAt = now + 1.6 + rand() * 1.4;
+      } else {
+        heartbeat(ctx, master, roll > 0.82);
+        nextHeartbeatAt = now + 8 + rand() * 8;
+      }
+    }
+    if (now >= nextBellAt) {
+      bell(ctx, master);
+      nextBellAt = now + 30 + rand() * 35;
+    }
+    if (now >= nextGroanAt) {
+      groan(ctx, master);
+      nextGroanAt = now + 38 + rand() * 40;
     }
   }
 
@@ -262,26 +471,39 @@
       return false;
     }
     generation++;
+    var gen = generation;
     running = true;
     nodes = [];
-    // Master chain: one guard lowpass (partials already live below
-    // ~1.25 kHz; this is belt-and-braces, not hiss removal — there
-    // is no hiss to remove) and NO compressor. Gain staging bounds
-    // peaks: worst-case partial sum ~2.2 x MASTER_LEVEL, no clipping.
+    // Master chain: highpass kills any subsonic rattle before it
+    // reaches a small speaker; guard lowpass caps the top where
+    // hiss would live. NO compressor (pumping lifts the floor).
+    // Gain staging bounds peaks well under clipping at the cap.
+    var highpass = track(ctx.createBiquadFilter());
+    highpass.type = 'highpass';
+    highpass.frequency.value = 42;
+    highpass.Q.value = 0.5;
     var guard = track(ctx.createBiquadFilter());
     guard.type = 'lowpass';
-    guard.frequency.value = 1600;
+    guard.frequency.value = 1150;
     guard.Q.value = 0.5;
-    guard.connect(ctx.destination);
+    guard.connect(highpass);
+    highpass.connect(ctx.destination);
     master = track(ctx.createGain());
     master.gain.setValueAtTime(0, ctx.currentTime);
     master.gain.linearRampToValueAtTime(
       muted ? 0 : MASTER_LEVEL, ctx.currentTime + 2.5);
     master.connect(guard);
-    drone(ctx, master);
-    sea(ctx, master);
-    nextWhisperAt = ctx.currentTime + 1.6;
+    bed = track(ctx.createGain());
+    bed.gain.value = 1;
+    bed.connect(master);
+    drone(ctx, bed);
+    sea(ctx, bed);
+    shepard(ctx, bed, gen);
+    nextWhisperAt = ctx.currentTime + 1.8;
+    nextAnswerAt = 0;
     nextHeartbeatAt = ctx.currentTime + 4.5;
+    nextBellAt = ctx.currentTime + 16 + rand() * 18;
+    nextGroanAt = ctx.currentTime + 24 + rand() * 24;
     timer = setInterval(schedule, 400);
     document.addEventListener('visibilitychange', onVisibility);
     if (ctx.resume) ctx.resume();
@@ -302,6 +524,7 @@
     var closingNodes = nodes;
     ctx = null;
     master = null;
+    bed = null;
     nodes = [];
     if (!closing) return;
     try {
