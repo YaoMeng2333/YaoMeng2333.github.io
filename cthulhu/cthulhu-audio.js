@@ -1,24 +1,24 @@
 // Yōmu Journal — Cthulhu background whispers (first-party, procedural).
 //
-// No audio files, no network: the deep-sea ambience is synthesised with
-// WebAudio — a sub drone, filtered brown-noise swell (the sea), formant
-// noise swells that almost sound like whispering, and an occasional
-// heartbeat thump from below.
+// PURE SINE SYNTHESIS — ZERO NOISE. No audio files, no noise buffers,
+// no buffer sources, no non-sine oscillators anywhere: every sound is
+// a sine partial with a smooth envelope. Filtered noise still hissed
+// （滋滋） at high volume on the reader's speaker after two de-hiss
+// rounds, so the noise itself is gone. A sine partial carries energy
+// at exactly one frequency; there is no broadband tail left to sizzle,
+// at any volume, on any speaker. The sea is a low sine cluster with
+// slow amplitude tides; a whisper is a small stack of gliding sine
+// formants with syllabic amplitude flutter — a voice through deep
+// water, with no consonant noise because there is no noise at all.
 //
 // Iron rules:
 // * Only starts from the SAN-warning confirm click (a user gesture), so
 //   browser autoplay policy is honoured, never fought.
-// * Hiss is killed at the source, not filtered after the fact: the
-//   noise buffer itself is four-pole lowpassed while synthesised, so
-//   it carries essentially no energy above ~1 kHz (measured buffer:
-//   >2 kHz at -47 dB of total, before playback filtering; the old
-//   single-pole brown noise sat at
-//   -11.6 dB and sizzled at high volume no matter the master chain).
-//   Cascaded lowpasses on sea/whisper/master and NO compressor (its
-//   release pumping lifted the noise floor) finish the job.
 // * Master gain is hard-capped (0.12); it can never blast.
 //   setMuted(true) ramps it to silence independently of the
 //   visual legend — horror must not hold the reader hostage.
+// * Every envelope starts and ends at zero with smooth ramps, so
+//   partials never click on or off.
 // * stop() releases everything paired: scheduler timer, visibility
 //   listener, every node, and the AudioContext itself (closed).
 // * Hidden tab suspends the context; visible resumes it if still running.
@@ -26,7 +26,7 @@
 (function () {
   'use strict';
 
-  var MASTER_LEVEL = 0.12; // hard cap, behind the compressor
+  var MASTER_LEVEL = 0.12; // hard cap
 
   var ctx = null;
   var master = null;
@@ -38,7 +38,6 @@
   var seed = 13;
   var nextWhisperAt = 0;
   var nextHeartbeatAt = 0;
-  var noiseBuffer = null;
 
   // Deterministic pseudo-random 0..1 (same family as the visual layer),
   // so behaviour is bounded and never metronomic.
@@ -55,209 +54,166 @@
     return node;
   }
 
-  function makeNoiseBuffer(context) {
-    // 6 s of deep noise with NO hiss by construction: white noise run
-    // through four cascaded one-pole lowpasses (fc ~450 Hz each,
-    // 24 dB/oct) while synthesising. A single-pole integrator (the
-    // old recipe) rolls off at only 6 dB/oct, leaving >2 kHz energy
-    // just -11.6 dB down — that tail IS the 滋滋 at high volume, and
-    // no master filter downstream fully removes it. Four poles put
-    // buffer >2 kHz at -47 dB (FFT-measured) before the cascaded
-    // sea/whisper/master lowpasses take it far lower still.
-    var length = context.sampleRate * 6;
-    var fade = Math.floor(context.sampleRate * 0.75);
-    var total = length + fade; // extra tail for a true wrap crossfade
-    var raw = new Float32Array(total);
-    var alpha = 1 - Math.exp(-2 * Math.PI * 450 / context.sampleRate);
-    var p1 = 0, p2 = 0, p3 = 0, p4 = 0;
-    var mean = 0;
-    for (var i = 0; i < total; i++) {
-      var white = rand() * 2 - 1;
-      p1 += alpha * (white - p1);
-      p2 += alpha * (p1 - p2);
-      p3 += alpha * (p2 - p3);
-      p4 += alpha * (p3 - p4);
-      raw[i] = p4;
-      if (i < length) mean += p4;
-    }
-    mean /= length;
-    var buffer = context.createBuffer(1, length, context.sampleRate);
-    var data = buffer.getChannelData(0);
-    // Wrap crossfade: head blends toward the samples that would have
-    // followed the tail, so data[length-1] -> data[0] is sample-
-    // continuous (the old head-only blend left a 0.10 seam jump:
-    // a click every loop). Equal-power weights keep level steady.
-    for (var k = 0; k < length; k++) {
-      var v = raw[k] - mean;
-      if (k < fade) {
-        var w = k / fade;
-        v = v * Math.sqrt(w) + (raw[length + k] - mean) * Math.sqrt(1 - w);
-      }
-      data[k] = v;
-    }
-    // Peak-normalise to a bounded 0.8 so gain staging downstream is
-    // predictable at any sample rate.
-    var peak = 0;
-    for (var j = 0; j < length; j++) {
-      var a = Math.abs(data[j]);
-      if (a > peak) peak = a;
-    }
-    if (peak > 0) {
-      var scale = 0.8 / peak;
-      for (var m = 0; m < length; m++) data[m] *= scale;
-    }
-    return buffer;
+  // The ONLY sound source in this module. Type is pinned explicitly:
+  // a sine has no harmonics and no noise floor — nothing to hiss.
+  function sineOsc(context, frequency) {
+    var osc = context.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.value = frequency;
+    return osc;
   }
 
   function drone(context, destination) {
     var gain = track(context.createGain());
     gain.gain.value = 0.55;
     gain.connect(destination);
-    // Slow breathing of the whole drone.
-    var lfo = track(context.createOscillator());
-    lfo.frequency.value = 0.07;
+    // Slow breathing of the whole drone (sine LFO, like everything).
+    var lfo = track(sineOsc(context, 0.07));
     var lfoGain = track(context.createGain());
     lfoGain.gain.value = 0.18;
     lfo.connect(lfoGain);
     lfoGain.connect(gain.gain);
     lfo.start();
     var partials = [
-      [41.2, 'sine', 0.6],
-      [55.0, 'sine', 0.38],
-      [82.4, 'sine', 0.07],
-      [61.7, 'sine', 0.2],
+      [41.2, 0.6],
+      [55.0, 0.38],
+      [82.4, 0.07],
+      [61.7, 0.2],
     ];
     partials.forEach(function (p) {
-      var osc = track(context.createOscillator());
-      osc.type = p[1];
-      osc.frequency.value = p[0];
+      var osc = track(sineOsc(context, p[0]));
       osc.detune.value = (rand() - 0.5) * 14;
       var g = track(context.createGain());
-      g.gain.value = p[2];
+      g.gain.value = p[1];
       osc.connect(g);
       g.connect(gain);
       osc.start();
     });
   }
 
+  // The sea, without water noise: a low sine cluster whose partials
+  // swell and sink on independent slow tides. Beating between near
+  // partials gives the slow heave the noise swell used to fake.
   function sea(context, destination) {
-    var source = track(context.createBufferSource());
-    source.buffer = noiseBuffer;
-    source.loop = true;
-    // Cascaded lowpass (24 dB/oct): a single biquad's 12 dB/oct let
-    // a continuous hiss bed through under everything.
-    var filter = track(context.createBiquadFilter());
-    filter.type = 'lowpass';
-    filter.frequency.value = 210;
-    filter.Q.value = 0.5;
-    var filter2 = track(context.createBiquadFilter());
-    filter2.type = 'lowpass';
-    filter2.frequency.value = 210;
-    filter2.Q.value = 0.5;
     var gain = track(context.createGain());
     gain.gain.value = 0.3;
-    // The tide: filters open and close over ~20 s, staying deep.
-    var lfo = track(context.createOscillator());
-    lfo.frequency.value = 0.05;
-    var lfoGain = track(context.createGain());
-    lfoGain.gain.value = 70;
-    lfo.connect(lfoGain);
-    lfoGain.connect(filter.frequency);
-    lfoGain.connect(filter2.frequency);
-    lfo.start();
-    source.connect(filter);
-    filter.connect(filter2);
-    filter2.connect(gain);
     gain.connect(destination);
-    source.start();
+    var partials = [
+      [36.7, 0.34, 0.031],
+      [49.0, 0.3, 0.047],
+      [55.4, 0.18, 0.059],
+      [73.4, 0.14, 0.073],
+      [98.0, 0.07, 0.089],
+    ];
+    partials.forEach(function (p) {
+      var osc = track(sineOsc(context, p[0]));
+      var g = track(context.createGain());
+      g.gain.value = p[1] * 0.6;
+      // Tide: sine LFO swings this partial between 20% and 100%.
+      var lfo = track(sineOsc(context, p[2]));
+      var lfoGain = track(context.createGain());
+      lfoGain.gain.value = p[1] * 0.4;
+      lfo.connect(lfoGain);
+      lfoGain.connect(g.gain);
+      osc.connect(g);
+      g.connect(gain);
+      osc.start();
+      lfo.start();
+    });
   }
 
-  // One whisper swell: formant-band noise that rises, almost speaks,
-  // and sinks again. Self-disconnecting on end. The buffer has no
-  // hiss to excite; bands stay low and broad so it reads as a voice
-  // through deep water, never as sibilance.
+  // One whisper swell: a stack of gliding sine formants that rises,
+  // almost speaks, and sinks again. Syllabic AM flutter articulates
+  // it; the partials glide like vowel formants shifting. No noise,
+  // so no sibilance and no hiss — only tone. Self-disconnecting.
   function whisper(context, destination) {
     var now = context.currentTime;
     var duration = 2.8 + rand() * 1.8;
-    var source = context.createBufferSource();
-    source.buffer = noiseBuffer;
-    source.loop = true;
-    source.playbackRate.value = 0.7 + rand() * 0.25;
-    var gain = context.createGain();
-    gain.gain.setValueAtTime(0, now);
-    var peakGain = 0.1 + rand() * 0.06;
-    gain.gain.linearRampToValueAtTime(peakGain, now + duration * 0.5);
-    gain.gain.linearRampToValueAtTime(0, now + duration);
-    // Syllabic flutter: slow AM makes it almost articulate without
-    // any high-frequency consonant noise.
-    var am = context.createOscillator();
-    am.frequency.value = 2.1 + rand() * 1.6;
+    var parts = [];
+
+    // Envelope gain: smooth rise and fall, zero at both ends.
+    var env = context.createGain();
+    env.gain.setValueAtTime(0, now);
+    var peakGain = 0.13 + rand() * 0.07;
+    env.gain.linearRampToValueAtTime(peakGain, now + duration * 0.45);
+    env.gain.linearRampToValueAtTime(0, now + duration);
+    parts.push(env);
+
+    // Syllabic flutter on its own gain (0.3..1.0, never crosses zero,
+    // so the AM itself cannot click).
     var amGain = context.createGain();
-    amGain.gain.value = peakGain * 0.35;
-    am.connect(amGain);
-    amGain.connect(gain.gain);
+    amGain.gain.value = 0.65;
+    var am = sineOsc(context, 2.1 + rand() * 1.6);
+    var amDepth = context.createGain();
+    amDepth.gain.value = 0.35;
+    am.connect(amDepth);
+    amDepth.connect(amGain.gain);
     am.start(now);
     am.stop(now + duration + 0.1);
-    // Cascaded de-esser (24 dB/oct at 850 Hz): nothing resembling
-    // sibilance leaves a whisper swell.
-    var deess = context.createBiquadFilter();
-    deess.type = 'lowpass';
-    deess.frequency.value = 850;
-    deess.Q.value = 0.5;
-    var deess2 = context.createBiquadFilter();
-    deess2.type = 'lowpass';
-    deess2.frequency.value = 850;
-    deess2.Q.value = 0.5;
-    gain.connect(deess);
-    deess.connect(deess2);
-    var out = deess2;
+    env.connect(amGain);
+    parts.push(amGain, am, amDepth);
+
+    var out = amGain;
     if (context.createStereoPanner) {
       var pan = context.createStereoPanner();
-      pan.pan.value = (rand() - 0.5) * 1.4;
-      deess2.connect(pan);
+      pan.pan.value = (rand() - 0.5) * 1.2;
+      // Slow pan drift: it circles the reader, never sits still.
+      var panLfo = sineOsc(context, 0.09 + rand() * 0.08);
+      var panDepth = context.createGain();
+      panDepth.gain.value = 0.35;
+      panLfo.connect(panDepth);
+      panDepth.connect(pan.pan);
+      panLfo.start(now);
+      panLfo.stop(now + duration + 0.1);
+      amGain.connect(pan);
       out = pan;
+      parts.push(pan, panLfo, panDepth);
     }
     out.connect(destination);
-    // Two/three broad formant bands sweeping like a voice that is
-    // not a voice. Low Q: high-Q resonance rings and hisses.
-    var bands = 2 + Math.floor(rand() * 2);
-    var parts = [source, gain, deess, deess2, am, amGain];
-    if (out !== deess2) parts.push(out);
-    for (var i = 0; i < bands; i++) {
-      var band = context.createBiquadFilter();
-      band.type = 'bandpass';
-      band.Q.value = 1.8 + rand() * 0.8;
-      var base = 260 + rand() * 300 + i * 170;
-      band.frequency.setValueAtTime(base * 0.72, now);
-      band.frequency.exponentialRampToValueAtTime(
-        base * (1.12 + rand() * 0.22), now + duration * 0.45);
-      band.frequency.exponentialRampToValueAtTime(
-        base * 0.6, now + duration);
-      source.connect(band);
-      band.connect(gain);
-      parts.push(band);
+
+    // Formant partials: inharmonic sine stack, each gliding on its
+    // own slow path. Fundamental stays in the murmur band; the top
+    // partial is capped well below anything that could read as hiss.
+    var base = 240 + rand() * 220;
+    var ratios = [1, 2.02, 2.94, 4.1];
+    var weights = [0.52, 0.27, 0.14, 0.07];
+    var count = 3 + Math.floor(rand() * 2);
+    for (var i = 0; i < count; i++) {
+      var freq = Math.min(base * ratios[i], 1250);
+      var osc = sineOsc(context, freq * 0.82);
+      osc.frequency.setValueAtTime(freq * 0.82, now);
+      osc.frequency.exponentialRampToValueAtTime(
+        freq * (1.05 + rand() * 0.15), now + duration * 0.45);
+      osc.frequency.exponentialRampToValueAtTime(
+        freq * 0.68, now + duration);
+      var g = context.createGain();
+      g.gain.value = weights[i];
+      osc.connect(g);
+      g.connect(env);
+      osc.start(now);
+      osc.stop(now + duration + 0.1);
+      parts.push(osc, g);
+      if (i === count - 1) {
+        osc.onended = function () {
+          parts.forEach(function (n) {
+            try { n.disconnect(); } catch (e) { /* already gone */ }
+          });
+        };
+      }
     }
-    source.onended = function () {
-      parts.forEach(function (n) {
-        try { n.disconnect(); } catch (e) { /* already gone */ }
-      });
-    };
-    source.start(now, rand() * 5);
-    source.stop(now + duration + 0.1);
   }
 
-  // A heartbeat from below: two soft sub thumps.
+  // A heartbeat from below: two soft sub thumps, pure sine.
   function heartbeat(context, destination) {
     var now = context.currentTime;
     [0, 0.34].forEach(function (offset, index) {
-      var osc = context.createOscillator();
-      osc.type = 'sine';
+      var osc = sineOsc(context, 52);
       osc.frequency.setValueAtTime(52, now + offset);
       osc.frequency.exponentialRampToValueAtTime(31, now + offset + 0.3);
       var gain = context.createGain();
       var peak = index === 0 ? 0.85 : 0.55;
       gain.gain.setValueAtTime(0, now + offset);
-      gain.gain.linearRampToValueAtTime(peak, now + offset + 0.035);
+      gain.gain.linearRampToValueAtTime(peak, now + offset + 0.06);
       gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.38);
       osc.connect(gain);
       gain.connect(destination);
@@ -308,32 +264,20 @@
     generation++;
     running = true;
     nodes = [];
-    noiseBuffer = makeNoiseBuffer(ctx);
-    // Master chain: cascaded dehiss lowpass (24 dB/oct at 1.5 kHz)
-    // + high-shelf cut. NO compressor: its release pumping lifted
-    // the noise floor between swells — audible as breathing hiss at
-    // high volume. Gain staging alone bounds peaks (worst-case sum
-    // ~1.4 x MASTER_LEVEL, far from clipping). Hard cap unchanged.
-    var dehiss = track(ctx.createBiquadFilter());
-    dehiss.type = 'lowpass';
-    dehiss.frequency.value = 1500;
-    dehiss.Q.value = 0.5;
-    var dehiss2 = track(ctx.createBiquadFilter());
-    dehiss2.type = 'lowpass';
-    dehiss2.frequency.value = 1500;
-    dehiss2.Q.value = 0.5;
-    var shelf = track(ctx.createBiquadFilter());
-    shelf.type = 'highshelf';
-    shelf.frequency.value = 3000;
-    shelf.gain.value = -18;
-    dehiss.connect(dehiss2);
-    dehiss2.connect(shelf);
-    shelf.connect(ctx.destination);
+    // Master chain: one guard lowpass (partials already live below
+    // ~1.25 kHz; this is belt-and-braces, not hiss removal — there
+    // is no hiss to remove) and NO compressor. Gain staging bounds
+    // peaks: worst-case partial sum ~2.2 x MASTER_LEVEL, no clipping.
+    var guard = track(ctx.createBiquadFilter());
+    guard.type = 'lowpass';
+    guard.frequency.value = 1600;
+    guard.Q.value = 0.5;
+    guard.connect(ctx.destination);
     master = track(ctx.createGain());
     master.gain.setValueAtTime(0, ctx.currentTime);
     master.gain.linearRampToValueAtTime(
       muted ? 0 : MASTER_LEVEL, ctx.currentTime + 2.5);
-    master.connect(dehiss);
+    master.connect(guard);
     drone(ctx, master);
     sea(ctx, master);
     nextWhisperAt = ctx.currentTime + 1.6;
@@ -359,7 +303,6 @@
     ctx = null;
     master = null;
     nodes = [];
-    noiseBuffer = null;
     if (!closing) return;
     try {
       if (closingMaster) {
