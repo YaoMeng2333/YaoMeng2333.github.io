@@ -49,7 +49,8 @@ function mount(host, mode, opts) {
   const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 120);
   camera.position.set(0, 1.6, mode === 'nebula' ? 30 : mode === 'cthulhu' ? 17.5 : 15);
   camera.lookAt(0, 0, 0);
-  scene.add(new THREE.AmbientLight(0xffffff, 1.05));
+  const ambient = new THREE.AmbientLight(0xffffff, 1.05);
+  scene.add(ambient);
   const key = new THREE.PointLight(0xffffff, 420, 0, 1.6);
   key.position.set(12, 9, 16);
   scene.add(key);
@@ -209,61 +210,308 @@ function mount(host, mode, opts) {
     satellite(6.3, 0.28, primary, -0.38, -0.28);
   }
   // --- Cthulhu: the being itself, procedural true-3D -------------------
-  // Octopus head, tentacle beard, bat wings, clawed arms, glowing eyes
-  // that track the reader, and a starfield of eyes. Ghost-translucent
-  // so text underneath stays readable; bounded mesh counts, shared
-  // geometries/materials, zero new dependencies.
+  // Exquisite-horror rebuild: canvas-painted flesh/membrane/eyeball
+  // textures, noise-displaced geometry (no smooth toy spheres), layered
+  // true-3D eyes (veined sclera sphere + cornea shell + rotating lids),
+  // boned bat wings, segmented clawed arms, tentacle beard, a starfield
+  // of 3D eyes, marine snow. Ghost-translucent so text underneath stays
+  // readable; bounded mesh counts, shared geometries/materials, zero
+  // new dependencies, zero model files.
   let beingAnim = null;
   if (mode === 'cthulhu') {
+    // Horror lighting: drown the cheerful key light. Cold moonlight
+    // from above-left, sickly rim, blood-red underlight, deep fog.
+    ambient.intensity = 0.62;
+    ambient.color.set(0x2a4a3a);
+    key.color.set(0xa8d8c0);
+    key.intensity = 470;
+    key.position.set(-13, 15, 13);
+    rim.intensity = 340;
+    const under = new THREE.PointLight(0x8c1f28, 110, 0, 1.7);
+    under.position.set(0, -11, 9);
+    scene.add(under);
+    scene.fog = new THREE.FogExp2(0x02120c, 0.014);
+
+    // Deterministic RNG so the horror is the same horror every visit.
+    let seed = 0xC7A11;
+    function rnd() {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 0x100000000;
+    }
+    function canvasTex(w, h, paint) {
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      paint(c.getContext('2d'), w, h);
+      const t = new THREE.CanvasTexture(c);
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      return t;
+    }
+    // Mottled abyssal flesh: near-black green, bruised blotches, veins,
+    // pale speckles. Used as map + bump so light rakes across skin.
+    const fleshTex = canvasTex(512, 512, (ctx, w, h) => {
+      ctx.fillStyle = '#123626';
+      ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 900; i++) {
+        const x = rnd() * w, y = rnd() * h, r = 6 + rnd() * 46;
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+        const dark = rnd() < 0.62;
+        g.addColorStop(0, dark ? 'rgba(3,18,11,0.55)' : 'rgba(46,107,74,0.4)');
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+      }
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 70; i++) { // veins
+        let x = rnd() * w, y = rnd() * h;
+        ctx.strokeStyle = `rgba(${10 + rnd() * 30},${40 + rnd() * 40},${28 + rnd() * 22},${0.25 + rnd() * 0.4})`;
+        ctx.lineWidth = 0.6 + rnd() * 2.2;
+        ctx.beginPath(); ctx.moveTo(x, y);
+        for (let s = 0; s < 6; s++) {
+          x += (rnd() - 0.5) * 90; y += (rnd() - 0.5) * 90;
+          ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+      for (let i = 0; i < 2600; i++) { // speckle / barnacle grit
+        ctx.fillStyle = rnd() < 0.5
+          ? 'rgba(159,232,200,0.16)' : 'rgba(0,0,0,0.35)';
+        ctx.fillRect(rnd() * w, rnd() * h, 1.6, 1.6);
+      }
+    });
+    fleshTex.repeat.set(2, 2);
+    // Wing membrane: translucent dark hide, veins fanning from the root.
+    const wingTex = canvasTex(512, 512, (ctx, w, h) => {
+      const g = ctx.createLinearGradient(0, 0, w, h);
+      g.addColorStop(0, '#2a5c40');
+      g.addColorStop(0.55, '#173d2a');
+      g.addColorStop(1, '#0b2719');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 46; i++) {
+        ctx.strokeStyle = `rgba(20,70,46,${0.3 + rnd() * 0.45})`;
+        ctx.lineWidth = 0.7 + rnd() * 2.6;
+        ctx.beginPath();
+        ctx.moveTo(0, h * 0.85);
+        ctx.quadraticCurveTo(w * (0.3 + rnd() * 0.3), h * rnd(),
+          w * (0.55 + rnd() * 0.45), h * rnd());
+        ctx.stroke();
+      }
+      for (let i = 0; i < 500; i++) {
+        const x = rnd() * w, y = rnd() * h, r = 4 + rnd() * 30;
+        const b = ctx.createRadialGradient(x, y, 0, x, y, r);
+        b.addColorStop(0, 'rgba(0,0,0,0.4)');
+        b.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = b;
+        ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+      }
+    });
+    // Eyeball equirect texture: veined, jaundiced sclera; blood iris
+    // with radial fibres centred at u=0.25 (the +Z pole of
+    // SphereGeometry), vertical slit pupil. The eyeball is a real
+    // sphere that rotates to track the reader — not a flat decal.
+    const eyeTex = canvasTex(512, 256, (ctx, w, h) => {
+      ctx.fillStyle = '#8fae9c';
+      ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 240; i++) {
+        const x = rnd() * w, y = rnd() * h, r = 8 + rnd() * 42;
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+        g.addColorStop(0, rnd() < 0.5
+          ? 'rgba(96,120,92,0.5)' : 'rgba(190,205,180,0.42)');
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+      }
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 90; i++) { // bloodshot veins crawling inward
+        const a = rnd() * Math.PI * 2;
+        const cx = w * 0.25, cy = h * 0.5;
+        let x = cx + Math.cos(a) * (60 + rnd() * 90);
+        let y = cy + Math.sin(a) * (34 + rnd() * 60);
+        ctx.strokeStyle = `rgba(140,32,38,${0.35 + rnd() * 0.45})`;
+        ctx.lineWidth = 0.6 + rnd() * 1.7;
+        ctx.beginPath(); ctx.moveTo(x, y);
+        for (let s = 0; s < 4; s++) {
+          x += (cx - x) * 0.22 + (rnd() - 0.5) * 16;
+          y += (cy - y) * 0.22 + (rnd() - 0.5) * 10;
+          ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+      const cx = w * 0.25, cy = h * 0.5;
+      const iris = ctx.createRadialGradient(cx, cy, 2, cx, cy, 46);
+      iris.addColorStop(0, '#2a0508');
+      iris.addColorStop(0.32, '#7d1620');
+      iris.addColorStop(0.72, '#b02a30');
+      iris.addColorStop(0.94, '#4a0d14');
+      iris.addColorStop(1, 'rgba(20,4,6,0)');
+      ctx.fillStyle = iris;
+      ctx.beginPath(); ctx.arc(cx, cy, 46, 0, 7); ctx.fill();
+      for (let i = 0; i < 130; i++) { // iris fibres
+        const a = (i / 130) * Math.PI * 2 + rnd() * 0.05;
+        ctx.strokeStyle = rnd() < 0.5
+          ? 'rgba(255,120,110,0.4)' : 'rgba(40,4,8,0.55)';
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(a) * 11, cy + Math.sin(a) * 11);
+        ctx.lineTo(cx + Math.cos(a) * (34 + rnd() * 10),
+          cy + Math.sin(a) * (34 + rnd() * 10));
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#010403'; // vertical slit pupil
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 6.5, 21, 0, 0, 7);
+      ctx.fill();
+    });
+    eyeTex.wrapS = THREE.ClampToEdgeWrapping;
+    eyeTex.wrapT = THREE.ClampToEdgeWrapping;
+
     const flesh = new THREE.MeshStandardMaterial({
-      color: 0x17503a, emissive: 0x07301f, emissiveIntensity: 0.9,
-      roughness: 0.5, metalness: 0.08, transparent: true, opacity: 0.66,
+      map: fleshTex, bumpMap: fleshTex, bumpScale: 0.6,
+      color: 0xc2dcc9, emissive: 0x03130b, emissiveIntensity: 0.7,
+      roughness: 0.58, metalness: 0.05, flatShading: true,
+      transparent: true, opacity: 0.84,
     });
     const fleshDark = new THREE.MeshStandardMaterial({
-      color: 0x0b2e21, emissive: 0x041a11, emissiveIntensity: 0.8,
-      roughness: 0.62, transparent: true, opacity: 0.72,
+      map: fleshTex, bumpMap: fleshTex, bumpScale: 0.8,
+      color: 0x7d9c88, emissive: 0x020d07, emissiveIntensity: 0.7,
+      roughness: 0.72, flatShading: true,
+      transparent: true, opacity: 0.88,
     });
     const wingMat = new THREE.MeshStandardMaterial({
-      color: 0x0e3b2a, emissive: 0x06231a, emissiveIntensity: 0.7,
-      roughness: 0.7, transparent: true, opacity: 0.5,
-      side: THREE.DoubleSide, depthWrite: false,
+      map: wingTex, bumpMap: wingTex, bumpScale: 0.35,
+      color: 0xd6e8da, emissive: 0x0f3d26, emissiveIntensity: 1.5,
+      roughness: 0.66, transparent: true, opacity: 0.86,
+      side: THREE.DoubleSide,
     });
-    const eyeWhite = new THREE.MeshStandardMaterial({
-      color: 0xd8f5e4, emissive: 0x9fe8c8, emissiveIntensity: 0.85,
-      roughness: 0.25, transparent: true, opacity: 0.92,
+    const boneMat = new THREE.MeshStandardMaterial({
+      color: 0x4c5a4a, emissive: 0x101a12, emissiveIntensity: 0.6,
+      roughness: 0.42, flatShading: true,
+      transparent: true, opacity: 0.92,
     });
-    const irisMat = new THREE.MeshStandardMaterial({
-      color: 0x8c2b2b, emissive: 0xe5484d, emissiveIntensity: 1.5, roughness: 0.3,
+    const mawMat = new THREE.MeshBasicMaterial({ color: 0x010604 });
+    const eyeballMat = new THREE.MeshStandardMaterial({
+      map: eyeTex, roughness: 0.16, metalness: 0.0,
+      emissive: 0x40080e, emissiveIntensity: 0.85,
+      transparent: true, opacity: 0.97,
     });
-    const pupilMat = new THREE.MeshBasicMaterial({ color: 0x010805 });
-    const clawMat = new THREE.MeshStandardMaterial({
-      color: 0xc9e8d8, emissive: 0x2e7d5b, emissiveIntensity: 0.35,
-      roughness: 0.35, transparent: true, opacity: 0.8,
+    const corneaMat = new THREE.MeshStandardMaterial({
+      color: 0xcfe8da, roughness: 0.05, metalness: 0.1,
+      transparent: true, opacity: 0.16, depthWrite: false,
     });
-    const unitSphere = new THREE.SphereGeometry(1, 20, 14);
-    const unitCone = new THREE.ConeGeometry(1, 1, 12);
-    function ball(mat, sx, sy, sz, x, y, z) {
-      const m = new THREE.Mesh(unitSphere, mat);
+
+    // Noise-displace a geometry along its normals: ancient, irregular,
+    // never a smooth toy sphere. Deterministic fbm-ish sine hash.
+    function roughen(geo, amp, freq, phase) {
+      const pos = geo.attributes.position;
+      const v = new THREE.Vector3();
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i);
+        const n = Math.sin(v.x * freq + phase) *
+            Math.cos(v.y * freq * 1.31 + phase * 1.7) +
+          0.55 * Math.sin(v.z * freq * 2.17 + v.y * freq + phase * 2.3) +
+          0.3 * Math.sin((v.x + v.z) * freq * 3.7 + phase * 0.6);
+        const len = v.length() || 1;
+        const d = 1 + (n / 1.85) * amp;
+        pos.setXYZ(i, v.x * d, v.y * d, v.z * d);
+        void len;
+      }
+      geo.computeVertexNormals();
+      return geo;
+    }
+    const seg = [20, 28, 36][tier];
+    const roughSphere = roughen(
+      new THREE.SphereGeometry(1, seg, Math.round(seg * 0.75)), 0.075, 3.1, 1.3);
+    const roughSphere2 = roughen(
+      new THREE.SphereGeometry(1, seg, Math.round(seg * 0.75)), 0.11, 4.3, 5.1);
+    const unitCone = roughen(new THREE.ConeGeometry(1, 1, 10, 3), 0.06, 5, 2.2);
+    function ball(mat, sx, sy, sz, x, y, z, geo) {
+      const m = new THREE.Mesh(geo || roughSphere, mat);
       m.scale.set(sx, sy, sz);
       m.position.set(x, y, z);
       return m;
     }
-    // One articulated tentacle: nested pivots, tapering segments with
-    // sucker rings, animated by per-joint sine sway.
+    // Tapered limb segment between two points (bones, fingers, arms).
+    const limbGeo = roughen(
+      new THREE.CylinderGeometry(0.62, 1, 1, 10, 3), 0.05, 4, 3.7);
+    function limb(mat, from, to, radius) {
+      const dir = new THREE.Vector3().subVectors(to, from);
+      const len = dir.length();
+      const m = new THREE.Mesh(limbGeo, mat);
+      m.scale.set(radius, len, radius);
+      m.position.copy(from).addScaledVector(dir, 0.5);
+      m.quaternion.setFromUnitVectors(
+        new THREE.Vector3(0, 1, 0), dir.normalize());
+      return m;
+    }
+
+    // One true-3D eye: rotating eyeball sphere + cornea shell + upper
+    // and lower lids (partial sphere shells that rotate to blink).
+    const lidGeo = (() => {
+      const g = new THREE.SphereGeometry(1.07, 24, 12, 0, Math.PI * 2, 0, 1.02);
+      g.rotateX(Math.PI / 2); // cap axis -> +Z (facing the reader)
+      return roughen(g, 0.05, 4.5, 7.7);
+    })();
+    const eyeballGeo = new THREE.SphereGeometry(1, 28, 20);
+    function makeEye(radius, lidRest) {
+      const g = new THREE.Group();
+      const ballMesh = new THREE.Mesh(eyeballGeo, eyeballMat);
+      ballMesh.scale.setScalar(radius);
+      const cornea = new THREE.Mesh(eyeballGeo, corneaMat);
+      cornea.scale.setScalar(radius * 1.03);
+      const upper = new THREE.Group();
+      const upperLid = new THREE.Mesh(lidGeo, fleshDark);
+      upperLid.scale.setScalar(radius);
+      upper.add(upperLid);
+      const lower = new THREE.Group();
+      const lowerLid = new THREE.Mesh(lidGeo, fleshDark);
+      lowerLid.scale.setScalar(radius);
+      lower.add(lowerLid);
+      lower.rotation.x = Math.PI; // cap flips to guard from below
+      g.add(ballMesh, cornea, upper, lower);
+      return { g, ballMesh, cornea, upper, lower, lidRest, radius };
+    }
+    function poseEye(e, gazeX, gazeY, openness) {
+      // Eyeball rotates in its socket; lids sweep over the sphere.
+      e.ballMesh.rotation.y = gazeX * 0.55;
+      e.ballMesh.rotation.x = -gazeY * 0.42;
+      e.cornea.rotation.copy(e.ballMesh.rotation);
+      const closed = 1 - openness;
+      e.upper.rotation.x = -e.lidRest * openness - 0.06 * closed;
+      e.lower.rotation.x = Math.PI + e.lidRest * 0.78 * openness - 0.06 * closed;
+    }
+
+    // One articulated tentacle: nested pivots, tapering ridged
+    // segments, inset sucker discs (dark, not a white necklace).
     const tentacles = [];
+    const suckerGeo = new THREE.CylinderGeometry(1, 0.72, 0.32, 12);
+    const suckerMat = new THREE.MeshStandardMaterial({
+      color: 0x42584a, emissive: 0x0a1a10, emissiveIntensity: 0.7,
+      roughness: 0.5, transparent: true, opacity: 0.9,
+    });
     function tentacle(root, len, radius, phase, droop) {
       const joints = [];
       let parent = root;
-      const segs = 7;
+      const segs = 8;
       for (let i = 0; i < segs; i++) {
         const pivot = new THREE.Group();
         pivot.position.y = i === 0 ? 0 : -len / segs;
-        const r = radius * (1 - (i / segs) * 0.72);
-        const seg = ball(i % 2 ? fleshDark : flesh, r, len / segs * 0.72, r, 0, -len / segs / 2, 0);
-        pivot.add(seg);
-        const sucker = new THREE.Mesh(new THREE.TorusGeometry(r * 0.55, r * 0.16, 8, 18), clawMat);
-        sucker.position.set(0, -len / segs / 2, r * 0.82);
-        pivot.add(sucker);
+        const r = radius * (1 - (i / segs) * 0.78);
+        const segLen = len / segs;
+        const segMesh = new THREE.Mesh(limbGeo, i % 2 ? fleshDark : flesh);
+        segMesh.scale.set(r, segLen * 1.18, r);
+        segMesh.position.y = -segLen / 2;
+        segMesh.rotation.x = Math.PI; // taper toward the tip
+        pivot.add(segMesh);
+        pivot.add(ball(i % 2 ? flesh : fleshDark, r * 0.88, r * 0.8, r * 0.88,
+          0, -segLen, 0, roughSphere2));
+        if (i > 0 && i < segs - 1) {
+          const sucker = new THREE.Mesh(suckerGeo, suckerMat);
+          sucker.scale.set(r * 0.4, r * 0.42, r * 0.4);
+          sucker.position.set(0, -segLen * 0.55, r * 0.78);
+          sucker.rotation.x = Math.PI / 2;
+          pivot.add(sucker);
+        }
         parent.add(pivot);
         joints.push(pivot);
         parent = pivot;
@@ -276,166 +524,357 @@ function mount(host, mode, opts) {
     being.position.y = -0.7;
     world.add(being);
 
-    // Torso: hulking, half-submerged in the deep.
-    being.add(ball(fleshDark, 2.5, 3.1, 1.9, 0, -2.6, -0.4));
-    being.add(ball(flesh, 1.9, 2.2, 1.5, 0, -1.7, 0.35));
-    // Head: elongated octopus skull + brow + cheeks.
+    // Torso: lathed hulking profile, half-submerged in the deep,
+    // chest plates and a dorsal spine ridge.
+    {
+      const pts = [];
+      const profile = [
+        [0.4, -6.4], [2.2, -5.9], [3.0, -4.6], [2.85, -3.2],
+        [2.35, -1.9], [2.5, -0.9], [2.0, 0.15], [1.15, 0.85], [0.75, 1.25],
+      ];
+      for (const [x, y] of profile) pts.push(new THREE.Vector2(x, y));
+      const torso = new THREE.Mesh(
+        roughen(new THREE.LatheGeometry(pts, seg + 8), 0.045, 2.6, 0.9),
+        fleshDark);
+      torso.scale.z = 0.78;
+      torso.position.z = -0.35;
+      being.add(torso);
+      // Pectoral plates + sternum keel.
+      being.add(ball(flesh, 1.15, 1.5, 0.72, -1.05, -1.55, 1.05, roughSphere2));
+      being.add(ball(flesh, 1.15, 1.5, 0.72, 1.05, -1.55, 1.05, roughSphere2));
+      const keel = new THREE.Mesh(unitCone, boneMat);
+      keel.scale.set(0.26, 1.7, 0.4);
+      keel.position.set(0, -2.5, 1.3);
+      keel.rotation.x = Math.PI + 0.22;
+      being.add(keel);
+      // Dorsal spines sweeping up the back, tips past the silhouette.
+      for (let i = 0; i < 7; i++) {
+        const u = i / 6;
+        const spine = new THREE.Mesh(unitCone, boneMat);
+        const h = 1.1 + Math.sin(u * Math.PI) * 1.5;
+        spine.scale.set(0.3, h, 0.42);
+        spine.position.set(0, -4.6 + u * 5.4, -2.05 + Math.sin(u * 2.4) * 0.35);
+        spine.rotation.x = -0.62 - u * 0.25;
+        being.add(spine);
+      }
+      // Shoulder masses.
+      being.add(ball(flesh, 1.25, 1.45, 1.1, -2.35, -0.55, 0.1, roughSphere2));
+      being.add(ball(flesh, 1.25, 1.45, 1.1, 2.35, -0.55, 0.1, roughSphere2));
+    }
+
+    // Head: elongated octopus skull, tapered jaw, cranial ridges,
+    // angry brow shelves, cheek spikes, gill slits, a dark maw.
     const head = new THREE.Group();
-    head.position.set(0, 1.9, 0.2);
+    head.position.set(0, 2.05, 0.25);
     being.add(head);
-    head.add(ball(flesh, 1.85, 2.35, 1.75, 0, 0.55, 0));
-    head.add(ball(fleshDark, 1.95, 0.62, 1.2, 0, 1.05, 0.75)); // brow ridge
-    head.add(ball(flesh, 0.72, 0.9, 0.7, -1.35, -0.35, 0.55));
-    head.add(ball(flesh, 0.72, 0.9, 0.7, 1.35, -0.35, 0.55));
-    // Eyes: they watch the reader. Pupils offset toward the pointer.
+    {
+      const skullGeo = new THREE.SphereGeometry(1, seg + 10, seg);
+      const pos = skullGeo.attributes.position;
+      const v = new THREE.Vector3();
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i);
+        const taper = v.y < 0 ? 1 + v.y * 0.34 : 1 + v.y * 0.1;
+        pos.setXYZ(i, v.x * taper, v.y * 1.28, v.z * (v.y < 0 ? taper : 1.06));
+      }
+      roughen(skullGeo, 0.05, 3.4, 4.4);
+      const skull = new THREE.Mesh(skullGeo, flesh);
+      skull.scale.set(1.78, 1.95, 1.72);
+      skull.position.y = 0.55;
+      head.add(skull);
+      // Cranial ridges arcing front-to-back over the dome.
+      for (let i = -1; i <= 1; i++) {
+        const ridge = new THREE.Mesh(
+          new THREE.TorusGeometry(1.84, 0.085, 8, 40, Math.PI * 0.92),
+          fleshDark);
+        ridge.position.set(i * 0.72, 0.62, -0.08);
+        ridge.rotation.y = Math.PI / 2;
+        ridge.rotation.z = Math.PI * 0.04;
+        ridge.scale.set(1, 1.18, 1);
+        head.add(ridge);
+      }
+      // Brow shelves angled down toward the centre: permanent menace.
+      for (const side of [-1, 1]) {
+        const brow = ball(fleshDark, 1.02, 0.34, 0.62,
+          side * 0.88, 1.28, 1.32, roughSphere2);
+        brow.rotation.z = side * -0.38;
+        brow.rotation.y = side * 0.3;
+        head.add(brow);
+        // Cheek mass + backward cheek spike + jaw hinge.
+        head.add(ball(flesh, 0.66, 0.95, 0.72, side * 1.38, -0.28, 0.62));
+        const spike = new THREE.Mesh(unitCone, boneMat);
+        spike.scale.set(0.2, 1.25, 0.2);
+        spike.position.set(side * 1.95, 0.25, -0.15);
+        spike.rotation.z = side * 1.95;
+        head.add(spike);
+        head.add(ball(fleshDark, 0.5, 0.62, 0.55, side * 1.22, -1.05, 0.55));
+        // Gill slits: three dark arcs down each side of the neck.
+        for (let gI = 0; gI < 3; gI++) {
+          const slit = new THREE.Mesh(
+            new THREE.TorusGeometry(0.62 - gI * 0.1, 0.055, 6, 20, Math.PI * 0.8),
+            mawMat);
+          slit.position.set(side * 1.52, -0.55 - gI * 0.34, 0.28);
+          slit.rotation.y = side * Math.PI / 2;
+          slit.rotation.z = 2.2;
+          head.add(slit);
+        }
+      }
+      // The maw: a lightless cavity the tentacle beard crawls from,
+      // ringed with small uneven teeth.
+      const maw = ball(mawMat, 0.92, 0.72, 0.6, 0, -0.92, 1.18);
+      head.add(maw);
+      for (let i = 0; i < 11; i++) {
+        const a = (i / 10 - 0.5) * Math.PI * 1.15;
+        const tooth = new THREE.Mesh(unitCone, boneMat);
+        tooth.scale.set(0.075, 0.26 + rnd() * 0.22, 0.075);
+        tooth.position.set(Math.sin(a) * 0.86, -0.92 + Math.cos(a) * 0.58, 1.52);
+        tooth.rotation.x = Math.PI + Math.cos(a) * 0.5;
+        tooth.rotation.z = -Math.sin(a) * 0.6;
+        head.add(tooth);
+      }
+    }
+    // Eyes: they watch the reader. Real eyeballs in deep sockets.
     const eyes = [];
     for (const side of [-1, 1]) {
-      const eye = new THREE.Group();
-      eye.position.set(side * 0.82, 0.72, 1.52);
-      eye.add(ball(eyeWhite, 0.42, 0.34, 0.3, 0, 0, 0));
-      const iris = ball(irisMat, 0.21, 0.21, 0.12, 0, 0, 0.24);
-      const pupil = ball(pupilMat, 0.1, 0.16, 0.06, 0, 0, 0.34);
-      eye.add(iris, pupil);
+      const socket = ball(mawMat, 0.62, 0.56, 0.4, side * 0.84, 0.78, 1.38);
+      head.add(socket);
+      const e = makeEye(0.47, 1.42);
+      e.g.position.set(side * 0.84, 0.78, 1.5);
+      e.g.rotation.y = side * 0.14;
+      head.add(e.g);
       const glow = new THREE.Sprite(new THREE.SpriteMaterial({
-        map: tex, color: 0xe5484d, transparent: true, opacity: 0.55,
+        map: tex, color: 0xb02a30, transparent: true, opacity: 0.34,
         depthWrite: false, blending: THREE.AdditiveBlending,
       }));
-      glow.scale.setScalar(2.1);
-      eye.add(glow);
-      head.add(eye);
-      eyes.push({ eye, iris, pupil, side });
+      glow.scale.setScalar(1.9);
+      glow.position.copy(e.g.position);
+      head.add(glow);
+      eyes.push(e);
     }
-    // Tentacle beard: nine feelers from the mouth.
-    for (let i = 0; i < 9; i++) {
-      const a = (i / 8 - 0.5) * 1.9;
+    // Tentacle beard: eleven feelers from the maw, two long cheek
+    // tentacles framing the face. (tentacle beard)
+    for (let i = 0; i < 11; i++) {
+      const a = (i / 10 - 0.5) * 2.1;
       const root = new THREE.Group();
-      root.position.set(Math.sin(a) * 1.25, -0.75 - Math.abs(Math.sin(a)) * 0.25, 1.05 + Math.cos(a) * 0.45);
-      root.rotation.z = Math.sin(a) * 0.55;
-      root.rotation.x = 0.35;
+      root.position.set(Math.sin(a) * 1.08, -1.12 - Math.abs(Math.sin(a)) * 0.3,
+        1.12 + Math.cos(a) * 0.4);
+      root.rotation.z = Math.sin(a) * 0.6;
+      root.rotation.x = -0.18;
       head.add(root);
-      tentacle(root, 3.4 - Math.abs(i - 4) * 0.22, 0.3, i * 1.37, 0.16);
+      tentacle(root, 5.1 - Math.abs(i - 5) * 0.3, 0.34, i * 1.37, 0.1);
     }
-    // Arms ending in three claws each.
+    for (const side of [-1, 1]) {
+      const root = new THREE.Group();
+      root.position.set(side * 1.55, -0.7, 0.75);
+      root.rotation.z = side * 0.72;
+      root.rotation.x = -0.12;
+      head.add(root);
+      tentacle(root, 5.4, 0.38, side * 2.9, 0.08);
+    }
+    // Arms: segmented, elbowed, ending in four long clawed fingers.
     const arms = [];
     for (const side of [-1, 1]) {
       const arm = new THREE.Group();
-      arm.position.set(side * 2.2, -0.9, 0.3);
-      arm.rotation.z = side * 0.85;
-      const upper = ball(flesh, 0.62, 1.7, 0.62, 0, -1.2, 0);
-      arm.add(upper);
+      arm.position.set(side * 2.5, -0.55, 0.35);
+      const elbow = new THREE.Vector3(side * 1.5, -1.9, 0.35);
+      const wrist = new THREE.Vector3(side * 2.15, -3.9, 0.95);
+      arm.add(limb(flesh, new THREE.Vector3(0, 0, 0), elbow, 0.66));
+      arm.add(ball(fleshDark, 0.58, 0.58, 0.58, elbow.x, elbow.y, elbow.z,
+        roughSphere2));
+      const elbowSpike = new THREE.Mesh(unitCone, boneMat);
+      elbowSpike.scale.set(0.17, 1.05, 0.17);
+      elbowSpike.position.copy(elbow).add(new THREE.Vector3(side * 0.42, 0.3, -0.2));
+      elbowSpike.rotation.z = side * -1.15;
+      arm.add(elbowSpike);
+      arm.add(limb(flesh, elbow, wrist, 0.5));
       const hand = new THREE.Group();
-      hand.position.set(0, -2.7, 0.2);
-      hand.add(ball(fleshDark, 0.55, 0.7, 0.5, 0, 0, 0));
-      for (let c = -1; c <= 1; c++) {
-        const claw = new THREE.Mesh(unitCone, clawMat);
-        claw.scale.set(0.16, 1.15, 0.16);
-        claw.position.set(c * 0.38, -0.95, 0.1);
-        claw.rotation.x = Math.PI; // point down
-        claw.rotation.z = c * 0.34;
+      hand.position.copy(wrist);
+      hand.add(ball(fleshDark, 0.62, 0.78, 0.42, 0, -0.25, 0, roughSphere2));
+      for (let f = 0; f < 4; f++) {
+        const spread = (f / 3 - 0.5) * 1.5;
+        let p = new THREE.Vector3(spread * 0.62, -0.8, 0.12);
+        let dir = new THREE.Vector3(spread * 0.55, -1, 0.34).normalize();
+        for (let s = 0; s < 3; s++) {
+          const q = p.clone().addScaledVector(dir, 0.62 - s * 0.1);
+          hand.add(limb(fleshDark, p, q, 0.17 - s * 0.04));
+          hand.add(ball(fleshDark, 0.15 - s * 0.03, 0.15 - s * 0.03,
+            0.15 - s * 0.03, q.x, q.y, q.z));
+          dir = dir.clone();
+          dir.z += 0.42; // fingers curl toward the reader
+          dir.normalize();
+          p = q;
+        }
+        const claw = new THREE.Mesh(unitCone, boneMat);
+        claw.scale.set(0.11, 0.85, 0.11);
+        claw.position.copy(p).addScaledVector(dir, 0.36);
+        claw.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
         hand.add(claw);
       }
       arm.add(hand);
       being.add(arm);
       arms.push({ arm, side });
     }
-    // Bat wings: scalloped membrane shapes, flapping slowly.
+    // Bat wings: boned, veined membrane, scalloped trailing edge,
+    // raised behind the shoulders like a drowned cathedral.
     const wings = [];
     for (const side of [-1, 1]) {
       const shape = new THREE.Shape();
       shape.moveTo(0, 0);
-      shape.quadraticCurveTo(2.6, 2.2, 5.6, 2.9);
-      shape.quadraticCurveTo(4.7, 1.5, 4.9, 0.4);
-      shape.quadraticCurveTo(3.9, 1.1, 3.6, -0.5);
-      shape.quadraticCurveTo(2.7, 0.5, 2.3, -1.1);
-      shape.quadraticCurveTo(1.2, -0.2, 0, -1.3);
-      shape.closePath();
-      const wing = new THREE.Mesh(new THREE.ShapeGeometry(shape, 12), wingMat);
+      shape.quadraticCurveTo(2.2, 2.9, 5.2, 4.3);
+      shape.quadraticCurveTo(6.6, 4.9, 7.6, 4.35);
+      shape.quadraticCurveTo(6.5, 3.2, 6.7, 1.9);
+      shape.quadraticCurveTo(5.6, 2.7, 5.1, 1.0);
+      shape.quadraticCurveTo(4.2, 1.9, 3.7, 0.1);
+      shape.quadraticCurveTo(2.9, 0.9, 2.4, -0.9);
+      shape.quadraticCurveTo(1.4, -0.1, 0.7, -1.5);
+      shape.quadraticCurveTo(0.25, -0.7, 0, 0);
+      const wingGeo = new THREE.ShapeGeometry(shape, 14);
+      // UVs from shape coords so the vein texture fans from the root.
+      {
+        const p = wingGeo.attributes.position;
+        const uv = new Float32Array(p.count * 2);
+        for (let i = 0; i < p.count; i++) {
+          uv[i * 2] = p.getX(i) / 7.6;
+          uv[i * 2 + 1] = (p.getY(i) + 1.5) / 6.4;
+        }
+        wingGeo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      }
       const pivot = new THREE.Group();
-      pivot.position.set(side * 1.5, 0.7, -1.1);
+      pivot.position.set(side * 1.35, 0.55, -0.95);
       pivot.scale.x = side;
-      pivot.add(wing);
+      pivot.add(new THREE.Mesh(wingGeo, wingMat));
+      // Finger bones from the wrist joint to each scallop point.
+      const wristP = new THREE.Vector3(2.6, 3.1, 0.06);
+      pivot.add(limb(fleshDark, new THREE.Vector3(0, 0, 0.06), wristP, 0.3));
+      pivot.add(ball(fleshDark, 0.34, 0.34, 0.34, wristP.x, wristP.y, 0.06,
+        roughSphere2));
+      const clawW = new THREE.Mesh(unitCone, boneMat);
+      clawW.scale.set(0.14, 0.95, 0.14);
+      clawW.position.copy(wristP).add(new THREE.Vector3(0.42, 0.42, 0.1));
+      clawW.rotation.z = -0.85;
+      pivot.add(clawW);
+      for (const [tx, ty] of [[7.6, 4.35], [6.7, 1.9], [5.1, 1.0], [3.7, 0.1], [2.4, -0.9]]) {
+        pivot.add(limb(fleshDark, wristP, new THREE.Vector3(tx, ty, 0.05), 0.11));
+      }
       being.add(pivot);
       wings.push({ pivot, side });
     }
-    // Star-eyes: the whole sky is eyes (3D this time).
+    // Star-eyes: the whole sky is eyes — true-3D eyeballs with lids,
+    // layered in depth, a few vast and half-closed, all watching.
     const starEyes = [];
-    const eyeShell = [16, 22, 28][tier];
+    const eyeShell = [18, 24, 30][tier];
     for (let i = 0; i < eyeShell; i++) {
-      const th = (i / eyeShell) * Math.PI * 2 + (i % 5) * 0.37;
-      const ph = 0.5 + ((i * 0.618) % 1) * 1.9;
-      const r = 21 + (i % 4) * 2.2;
-      const g = new THREE.Group();
-      g.position.set(
+      const th = (i / eyeShell) * Math.PI * 2 + rnd() * 0.7;
+      const ph = 0.42 + rnd() * 2.0;
+      const r = 19 + rnd() * 13;
+      const vast = i % 9 === 0;
+      const radius = vast ? 2.5 + rnd() * 0.9 : 0.55 + rnd() * 0.95;
+      const e = makeEye(radius, vast ? 1.02 : 1.24 + rnd() * 0.26);
+      e.g.position.set(
         r * Math.sin(ph) * Math.cos(th),
-        r * Math.cos(ph) * 0.72,
-        -Math.abs(r * Math.sin(ph) * Math.sin(th)) - 4,
+        r * Math.cos(ph) * 0.74,
+        -Math.abs(r * Math.sin(ph) * Math.sin(th)) - 5,
       );
-      const s = 0.55 + (i % 3) * 0.3;
-      g.add(ball(eyeWhite, s, s * 0.72, s * 0.4, 0, 0, 0));
-      const iris = ball(irisMat, s * 0.42, s * 0.42, s * 0.2, 0, 0, s * 0.34);
-      const pupil = ball(pupilMat, s * 0.2, s * 0.34, s * 0.1, 0, 0, s * 0.48);
-      g.add(iris, pupil);
-      g.lookAt(0, 0, 17.5);
-      world.add(g);
-      starEyes.push({ g, iris, pupil, phase: i * 2.39 });
+      e.g.lookAt(0, 0, 17.5);
+      const halo = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: tex, color: 0xb02a30, transparent: true, opacity: 0.3,
+        depthWrite: false, blending: THREE.AdditiveBlending,
+      }));
+      halo.scale.setScalar(radius * 4.2);
+      e.g.add(halo);
+      world.add(e.g);
+      starEyes.push({ e, phase: rnd() * 9, speed: 0.05 + rnd() * 0.06 });
     }
     // Edge tentacles crawling in from the deep.
     for (let i = 0; i < 6; i++) {
       const side = i % 2 ? 1 : -1;
       const root = new THREE.Group();
-      root.position.set(side * 10.5, -5.5 + Math.floor(i / 2) * 4.6, -2.5);
-      root.rotation.z = side * 1.85;
+      root.position.set(side * 11.5, -6 + Math.floor(i / 2) * 5.2, -2.5);
+      root.rotation.z = side * 1.92;
       world.add(root);
-      tentacle(root, 5.2, 0.42, i * 2.11, 0.1);
+      tentacle(root, 6.0, 0.46, i * 2.11, 0.1);
     }
+    // Marine snow: spores drifting up through the abyss.
+    const snowCount = [160, 260, 380][tier];
+    const snowPos = new Float32Array(snowCount * 3);
+    for (let i = 0; i < snowCount; i++) {
+      snowPos[i * 3] = (rnd() - 0.5) * 34;
+      snowPos[i * 3 + 1] = (rnd() - 0.5) * 24;
+      snowPos[i * 3 + 2] = -rnd() * 16 + 4;
+    }
+    const snowGeo = new THREE.BufferGeometry();
+    snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
+    const snow = new THREE.Points(snowGeo, new THREE.PointsMaterial({
+      color: 0x9fe8c8, size: 0.09, transparent: true, opacity: 0.5,
+      depthWrite: false,
+    }));
+    world.add(snow);
 
     let elapsed = 0;
+    // Saccade gaze: the eyes do not glide politely; they jump, fixate,
+    // jump again — toward the reader's pointer, mostly.
+    let gaze = { x: 0, y: 0 };
+    let gazeTarget = { x: 0, y: 0 };
+    let nextSaccade = 0;
     beingAnim = {
       update(dt, pointer, stir) {
         elapsed += dt;
         const t = elapsed;
         const amp = 1 + stir * 2.6; // a tap anywhere stirs it
+        if (t >= nextSaccade) {
+          nextSaccade = t + 0.7 + ((Math.sin(t * 12.9898) * 43758.5453) % 1 + 1) % 1 * 1.9;
+          gazeTarget = {
+            x: Math.max(-1, Math.min(1, pointer.x + Math.sin(t * 7.3) * 0.24)),
+            y: Math.max(-1, Math.min(1, pointer.y + Math.cos(t * 5.9) * 0.18)),
+          };
+        }
+        gaze.x += (gazeTarget.x - gaze.x) * Math.min(1, dt * 14);
+        gaze.y += (gazeTarget.y - gaze.y) * Math.min(1, dt * 14);
         // Breathing + slow bob + lean toward the reader.
-        const breath = 1 + Math.sin(t * 0.55) * 0.022 + stir * 0.05;
+        const breath = 1 + Math.sin(t * 0.5) * 0.02 + stir * 0.045;
         being.scale.set(breath, breath, breath);
-        being.position.y = -0.7 + Math.sin(t * 0.4) * 0.22;
-        being.rotation.y += ((pointer.x * 0.34) - being.rotation.y) * 0.045;
-        head.rotation.y += ((pointer.x * 0.5) - head.rotation.y) * 0.06;
-        head.rotation.x += ((pointer.y * 0.32) - head.rotation.x) * 0.06;
-        // Blink (rare, slow) + pupils track the pointer.
-        const blinkCycle = (t * 0.11) % 1;
-        const openness = blinkCycle < 0.03
-          ? 0.15 + 0.85 * Math.abs(Math.sin(blinkCycle / 0.03 * Math.PI))
+        being.position.y = -0.7 + Math.sin(t * 0.36) * 0.24;
+        being.rotation.y += ((pointer.x * 0.3) - being.rotation.y) * 0.04;
+        head.rotation.y += ((gaze.x * 0.42) - head.rotation.y) * 0.055;
+        head.rotation.x += ((gaze.y * 0.26 + 0.06) - head.rotation.x) * 0.055;
+        head.rotation.z = Math.sin(t * 0.23) * 0.045;
+        // Blink (rare, slow) + eyeballs track via saccade gaze.
+        const blinkCycle = (t * 0.09) % 1;
+        const openness = blinkCycle < 0.035
+          ? 0.08 + 0.92 * Math.abs(Math.sin(blinkCycle / 0.035 * Math.PI))
           : 1;
         for (const e of eyes) {
-          e.eye.scale.y = openness * (1 + stir * 0.35);
-          e.iris.position.x = pointer.x * 0.13;
-          e.iris.position.y = -pointer.y * 0.1;
-          e.pupil.position.x = pointer.x * 0.15;
-          e.pupil.position.y = -pointer.y * 0.11;
+          poseEye(e, gaze.x, gaze.y, Math.min(1, openness + stir * 0.2));
         }
         for (const se of starEyes) {
-          const c = (t * 0.07 + se.phase) % 1;
-          se.g.scale.y = c < 0.025 ? 0.18 : 1;
-          se.iris.position.x = pointer.x * 0.16;
-          se.pupil.position.x = pointer.x * 0.19;
-          se.iris.position.y = -pointer.y * 0.12;
-          se.pupil.position.y = -pointer.y * 0.14;
+          const c = (t * se.speed + se.phase) % 1;
+          const open = c < 0.03
+            ? 0.1 + 0.9 * Math.abs(Math.sin(c / 0.03 * Math.PI))
+            : 1;
+          poseEye(se.e, gaze.x * 0.85, gaze.y * 0.85, open);
         }
         for (const tn of tentacles) {
           tn.joints.forEach((joint, j) => {
-            joint.rotation.x = Math.sin(t * 1.15 + tn.phase + j * 0.75) * 0.14 * amp + tn.droop;
-            joint.rotation.z = Math.cos(t * 0.9 + tn.phase * 1.3 + j * 0.6) * 0.13 * amp;
+            joint.rotation.x = Math.sin(t * 1.05 + tn.phase + j * 0.72) * 0.15 * amp - tn.droop;
+            joint.rotation.z = Math.cos(t * 0.82 + tn.phase * 1.3 + j * 0.58) * 0.14 * amp;
           });
         }
         for (const w of wings) {
-          w.pivot.rotation.z = Math.sin(t * 0.7) * 0.16 * amp + stir * 0.3;
-          w.pivot.rotation.y = -0.35 + Math.cos(t * 0.7) * 0.1;
+          w.pivot.rotation.z = Math.sin(t * 0.55) * 0.13 * amp + stir * 0.26;
+          w.pivot.rotation.y = -0.3 + Math.cos(t * 0.55) * 0.09;
         }
         for (const a of arms) {
-          a.arm.rotation.z = a.side * (0.85 + Math.sin(t * 0.5 + a.side) * 0.07 + stir * 0.22);
-          a.arm.rotation.x = Math.cos(t * 0.45 + a.side * 2) * 0.08;
+          a.arm.rotation.z = Math.sin(t * 0.42 + a.side * 1.7) * 0.06 + stir * a.side * 0.14;
+          a.arm.rotation.x = Math.cos(t * 0.38 + a.side * 2) * 0.07 - stir * 0.12;
         }
+        // Marine snow rises and wraps.
+        const p = snowGeo.attributes.position;
+        for (let i = 0; i < snowCount; i++) {
+          let y = p.getY(i) + dt * (0.32 + (i % 5) * 0.07);
+          if (y > 13) y = -13;
+          p.setY(i, y);
+          p.setX(i, p.getX(i) + Math.sin(t * 0.7 + i) * dt * 0.12);
+        }
+        p.needsUpdate = true;
       },
     };
   }
