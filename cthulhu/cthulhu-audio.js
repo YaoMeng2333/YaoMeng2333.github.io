@@ -27,6 +27,13 @@
 //    * sometimes it answers itself from the opposite ear, lower;
 //    * before a whisper the whole bed ducks away — held breath —
 //      so the voice arrives out of near-silence;
+//    * INVERTED ECHO — before each whisper a reverse-reverb
+//      pre-echo swells UP out of silence and is cut dead the
+//      instant the voice arrives (sound sucking backwards into
+//      the mouth that is about to speak); after it, two echoes
+//      return with reversed envelopes and mirrored pitch glides
+//      from the opposite ear, each quieter, each swelling close
+//      then severed — the abyss answering in reverse;
 //    * a rare inharmonic bell toll and a long pitch-sagging groan;
 //    * an irregular heartbeat that occasionally skips or stumbles.
 //
@@ -62,6 +69,8 @@
   var seed = 13;
   var nextWhisperAt = 0;
   var nextAnswerAt = 0;
+  var pendingWhisperAt = 0;
+  var pendingSide = 1;
   var answerSide = 1;
   var nextHeartbeatAt = 0;
   var nextBellAt = 0;
@@ -295,6 +304,73 @@
     return duration;
   }
 
+
+  // INVERTED ECHO: a whisper played backwards in every way that
+  // matters. Envelope is reversed — near-silence swelling
+  // exponentially close, then cut dead in 60 ms (reverse reverb).
+  // Pitch glide is mirrored — where the living whisper sags down,
+  // the echo climbs up. Formants are inverted ratios. Still pure
+  // sine partials inside [MIN_FREQ, MAX_FREQ]: no noise, no hiss,
+  // at any volume. delay/level bounded by callers; parts release
+  // paired on ended; stop() closing the context kills any pending
+  // echo outright, so nothing can resurrect after sealing.
+  function invertedEcho(context, destination, side, delay, level, swell) {
+    var start = context.currentTime + Math.max(0, delay);
+    var duration = Math.max(0.8, Math.min(2.2, swell));
+    var peak = Math.max(0.01, Math.min(0.11, level));
+    var parts = [];
+    var env = context.createGain();
+    // Reversed envelope: exponential suck-in, severed at the top.
+    env.gain.setValueAtTime(0.0008, start);
+    env.gain.exponentialRampToValueAtTime(peak * 0.25, start + duration * 0.55);
+    env.gain.exponentialRampToValueAtTime(peak, start + duration - 0.06);
+    env.gain.linearRampToValueAtTime(0, start + duration);
+    parts.push(env);
+    var out = destination;
+    if (context.createStereoPanner) {
+      var pan = context.createStereoPanner();
+      pan.pan.value = side * 0.85;
+      // Pan sweeps inward as it swells — approaching, not passing.
+      pan.pan.setValueAtTime(side * 0.85, start);
+      pan.pan.linearRampToValueAtTime(side * 0.25, start + duration);
+      env.connect(pan);
+      pan.connect(destination);
+      out = pan;
+      parts.push(pan);
+    } else {
+      env.connect(destination);
+    }
+    var base = 190 + rand() * 80;
+    var ratios = [1, 2.31, 3.72];
+    var weights = [0.55, 0.28, 0.15];
+    ratios.forEach(function (ratio, i) {
+      var f0 = clampFreq(base * ratio);
+      var osc = sineOsc(context, f0 * 0.72);
+      // Mirrored glide: climbs where the whisper fell, overshoots,
+      // and is still rising when the cut takes it.
+      osc.frequency.setValueAtTime(clampFreq(f0 * 0.72), start);
+      osc.frequency.exponentialRampToValueAtTime(
+        clampFreq(f0 * 0.94), start + duration * 0.6);
+      osc.frequency.exponentialRampToValueAtTime(
+        clampFreq(f0 * 1.18), start + duration);
+      var g = context.createGain();
+      g.gain.value = weights[i];
+      osc.connect(g);
+      g.connect(env);
+      osc.start(start);
+      osc.stop(start + duration + 0.1);
+      parts.push(osc, g);
+      if (i === ratios.length - 1) {
+        osc.onended = function () {
+          parts.forEach(function (n) {
+            try { n.disconnect(); } catch (e) { /* already gone */ }
+          });
+        };
+      }
+    });
+    return duration;
+  }
+
   // Held breath: duck the bed so the whisper arrives from silence,
   // then let the deep creep back.
   function duckBed(context, holdSeconds) {
@@ -413,20 +489,32 @@
   function schedule() {
     if (!running || !ctx) return;
     var now = ctx.currentTime;
-    if (now >= nextWhisperAt) {
-      var side = rand() < 0.5 ? -1 : 1;
-      duckBed(ctx, 3.2);
-      var dur = whisper(ctx, master, side, false);
+    if (now >= nextWhisperAt && !pendingWhisperAt) {
+      // Inverted pre-echo first: reverse reverb sucking in for
+      // 1.5 s, cut dead exactly as the voice itself arrives.
+      pendingSide = rand() < 0.5 ? -1 : 1;
+      duckBed(ctx, 4.8);
+      invertedEcho(ctx, master, pendingSide, 0, 0.09, 1.5);
+      pendingWhisperAt = now + 1.5;
+      nextWhisperAt = now + 9 + rand() * 10;
+    }
+    if (pendingWhisperAt && now >= pendingWhisperAt) {
+      pendingWhisperAt = 0;
+      var dur = whisper(ctx, master, pendingSide, false);
+      // Two inverted echoes return from the opposite ear, mirrored
+      // and reversed, each quieter, each severed mid-swell.
+      invertedEcho(ctx, master, -pendingSide, dur + 0.35, 0.075, 1.7);
+      invertedEcho(ctx, master, pendingSide, dur + 2.3, 0.045, 2.0);
       // Sometimes it answers itself from the other ear, lower.
       if (rand() < 0.45) {
-        answerSide = -side;
+        answerSide = -pendingSide;
         nextAnswerAt = now + dur + 0.4 + rand() * 1.2;
       }
-      nextWhisperAt = now + 7 + rand() * 10;
     }
     if (nextAnswerAt && now >= nextAnswerAt) {
       nextAnswerAt = 0;
-      whisper(ctx, master, answerSide, true);
+      var answerDur = whisper(ctx, master, answerSide, true);
+      invertedEcho(ctx, master, -answerSide, answerDur + 0.3, 0.055, 1.8);
     }
     if (now >= nextHeartbeatAt) {
       var roll = rand();
@@ -501,6 +589,7 @@
     shepard(ctx, bed, gen);
     nextWhisperAt = ctx.currentTime + 1.8;
     nextAnswerAt = 0;
+    pendingWhisperAt = 0;
     nextHeartbeatAt = ctx.currentTime + 4.5;
     nextBellAt = ctx.currentTime + 16 + rand() * 18;
     nextGroanAt = ctx.currentTime + 24 + rand() * 24;
