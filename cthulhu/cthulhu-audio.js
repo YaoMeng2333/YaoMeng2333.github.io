@@ -27,6 +27,14 @@
 //    * sometimes it answers itself from the opposite ear, lower;
 //    * before a whisper the whole bed ducks away — held breath —
 //      so the voice arrives out of near-silence;
+//    * CONTROL OSCILLATORS ARE NOT CLAMPED TO THE AUDIO BAND.
+//      The hiss that survived three rounds was this bug: every
+//      slow LFO (0.02–0.11 Hz breath/drift/tide/pan) was clamped
+//      UP to MIN_FREQ, so the whole bed was amplitude- and
+//      detune-modulated at 46 Hz — an audible buzzing sizzle at
+//      high volume from "pure sine" sources. sineOsc() now takes
+//      a control flag: control oscillators run at their true
+//      sub-audio rate, audio partials stay in [46, 1100] Hz.
 //    * INVERTED ECHO — before each whisper a reverse-reverb
 //      pre-echo swells UP out of silence and is cut dead the
 //      instant the voice arrives (sound sucking backwards into
@@ -97,10 +105,17 @@
 
   // The ONLY sound source in this module. Type is pinned explicitly:
   // a sine has no harmonics and no noise floor — nothing to hiss.
-  function sineOsc(context, frequency) {
+  // control=true: an LFO/vibrato that modulates a parameter and
+  // is never heard directly. It must run at its true sub-audio
+  // rate — clamping it up to MIN_FREQ turns slow breathing into
+  // 46 Hz buzz modulation (the surviving 滋滋). Audio partials
+  // (control falsy) stay clamped to [MIN_FREQ, MAX_FREQ].
+  function sineOsc(context, frequency, control) {
     var osc = context.createOscillator();
     osc.type = 'sine';
-    osc.frequency.value = clampFreq(frequency);
+    osc.frequency.value = control
+      ? Math.max(0.01, Math.min(20, frequency))
+      : clampFreq(frequency);
     return osc;
   }
 
@@ -110,7 +125,7 @@
     var gain = track(context.createGain());
     gain.gain.value = 0.34;
     gain.connect(destination);
-    var breath = track(sineOsc(context, 0.06));
+    var breath = track(sineOsc(context, 0.06, true));
     var breathDepth = track(context.createGain());
     breathDepth.gain.value = 0.1;
     breath.connect(breathDepth);
@@ -127,7 +142,7 @@
       var g = track(context.createGain());
       g.gain.value = p[1];
       // Detune wander: ±18 cents on an incommensurate period.
-      var drift = track(sineOsc(context, 0.021 + i * 0.013));
+      var drift = track(sineOsc(context, 0.021 + i * 0.013, true));
       var driftDepth = track(context.createGain());
       driftDepth.gain.value = 18;
       drift.connect(driftDepth);
@@ -156,7 +171,7 @@
       var osc = track(sineOsc(context, p[0]));
       var g = track(context.createGain());
       g.gain.value = p[1] * 0.6;
-      var lfo = track(sineOsc(context, p[2]));
+      var lfo = track(sineOsc(context, p[2], true));
       var lfoGain = track(context.createGain());
       lfoGain.gain.value = p[1] * 0.4;
       lfo.connect(lfoGain);
@@ -256,7 +271,7 @@
         // Leaning side gets the nearer ear; the far ear still hears
         // it inside the skull, quieter via its own gain below.
         pan.pan.value = ear * 0.78;
-        var panLfo = sineOsc(context, 0.11 + rand() * 0.09);
+        var panLfo = sineOsc(context, 0.11 + rand() * 0.09, true);
         var panDepth = context.createGain();
         panDepth.gain.value = 0.18;
         panLfo.connect(panDepth);
@@ -306,33 +321,49 @@
 
 
   // INVERTED ECHO: a whisper played backwards in every way that
-  // matters. Envelope is reversed — near-silence swelling
-  // exponentially close, then cut dead in 60 ms (reverse reverb).
-  // Pitch glide is mirrored — where the living whisper sags down,
-  // the echo climbs up. Formants are inverted ratios. Still pure
-  // sine partials inside [MIN_FREQ, MAX_FREQ]: no noise, no hiss,
-  // at any volume. delay/level bounded by callers; parts release
-  // paired on ended; stop() closing the context kills any pending
-  // echo outright, so nothing can resurrect after sealing.
+  // matters, loud enough to be unmistakable (the first version
+  // was too quiet and read as nothing). REVERSED SYLLABLES: each
+  // syllable swells UP out of near-silence and is cut dead —
+  // the exact time-reverse of speech, which attacks then decays.
+  // Syllables grow louder and closer together as it approaches,
+  // pitch climbs where the living whisper sags, pan sweeps
+  // inward, and the whole thing is severed at its loudest.
+  // Still pure sine partials inside [MIN_FREQ, MAX_FREQ]: no
+  // noise, no hiss, at any volume. Parts release paired on
+  // ended; stop() closing the context kills any pending echo.
   function invertedEcho(context, destination, side, delay, level, swell) {
     var start = context.currentTime + Math.max(0, delay);
-    var duration = Math.max(0.8, Math.min(2.2, swell));
-    var peak = Math.max(0.01, Math.min(0.11, level));
+    var duration = Math.max(1.2, Math.min(2.6, swell));
+    var peak = Math.max(0.02, Math.min(0.16, level));
     var parts = [];
     var env = context.createGain();
-    // Reversed envelope: exponential suck-in, severed at the top.
+    // Reversed syllable articulation: 5 swells, each rising
+    // exponentially then cut to a breath of silence, each louder
+    // than the last; the final swell is severed at full peak.
     env.gain.setValueAtTime(0.0008, start);
-    env.gain.exponentialRampToValueAtTime(peak * 0.25, start + duration * 0.55);
-    env.gain.exponentialRampToValueAtTime(peak, start + duration - 0.06);
-    env.gain.linearRampToValueAtTime(0, start + duration);
+    var syllables = 5;
+    var cursor = start;
+    for (var k = 0; k < syllables; k++) {
+      var frac = (k + 1) / syllables;
+      var sylDur = (duration / syllables) * (1.25 - 0.45 * frac);
+      var sylPeak = peak * (0.18 + 0.82 * frac * frac);
+      env.gain.exponentialRampToValueAtTime(
+        Math.max(0.001, sylPeak), cursor + sylDur - 0.05);
+      if (k < syllables - 1) {
+        env.gain.linearRampToValueAtTime(0.001, cursor + sylDur);
+        env.gain.setValueAtTime(0.0008, cursor + sylDur + 0.04);
+      } else {
+        env.gain.linearRampToValueAtTime(0, start + duration);
+      }
+      cursor += sylDur + 0.04;
+    }
     parts.push(env);
     var out = destination;
     if (context.createStereoPanner) {
       var pan = context.createStereoPanner();
-      pan.pan.value = side * 0.85;
+      pan.pan.setValueAtTime(side * 0.9, start);
       // Pan sweeps inward as it swells — approaching, not passing.
-      pan.pan.setValueAtTime(side * 0.85, start);
-      pan.pan.linearRampToValueAtTime(side * 0.25, start + duration);
+      pan.pan.linearRampToValueAtTime(side * 0.15, start + duration);
       env.connect(pan);
       pan.connect(destination);
       out = pan;
@@ -340,19 +371,20 @@
     } else {
       env.connect(destination);
     }
-    var base = 190 + rand() * 80;
+    var base = 185 + rand() * 75;
     var ratios = [1, 2.31, 3.72];
     var weights = [0.55, 0.28, 0.15];
     ratios.forEach(function (ratio, i) {
       var f0 = clampFreq(base * ratio);
-      var osc = sineOsc(context, f0 * 0.72);
-      // Mirrored glide: climbs where the whisper fell, overshoots,
-      // and is still rising when the cut takes it.
-      osc.frequency.setValueAtTime(clampFreq(f0 * 0.72), start);
+      var osc = sineOsc(context, f0 * 0.6);
+      // Mirrored glide, exaggerated so the reversal is obvious:
+      // climbs more than an octave where the whisper fell, and
+      // is still rising when the cut takes it.
+      osc.frequency.setValueAtTime(clampFreq(f0 * 0.6), start);
       osc.frequency.exponentialRampToValueAtTime(
-        clampFreq(f0 * 0.94), start + duration * 0.6);
+        clampFreq(f0 * 0.88), start + duration * 0.55);
       osc.frequency.exponentialRampToValueAtTime(
-        clampFreq(f0 * 1.18), start + duration);
+        clampFreq(f0 * 1.32), start + duration);
       var g = context.createGain();
       g.gain.value = weights[i];
       osc.connect(g);
@@ -462,7 +494,7 @@
       osc.frequency.setValueAtTime(f0, now);
       osc.frequency.exponentialRampToValueAtTime(
         clampFreq(f0 * 0.72), now + duration);
-      var vib = sineOsc(context, 4.6 - i * 0.7);
+      var vib = sineOsc(context, 4.6 - i * 0.7, true);
       var vibDepth = context.createGain();
       vibDepth.gain.value = 9 + i * 5; // cents, widening as it sinks
       vib.connect(vibDepth);
@@ -493,28 +525,28 @@
       // Inverted pre-echo first: reverse reverb sucking in for
       // 1.5 s, cut dead exactly as the voice itself arrives.
       pendingSide = rand() < 0.5 ? -1 : 1;
-      duckBed(ctx, 4.8);
-      invertedEcho(ctx, master, pendingSide, 0, 0.09, 1.5);
-      pendingWhisperAt = now + 1.5;
-      nextWhisperAt = now + 9 + rand() * 10;
+      duckBed(ctx, 9.5);
+      invertedEcho(ctx, master, pendingSide, 0, 0.14, 2.0);
+      pendingWhisperAt = now + 2.0;
+      nextWhisperAt = now + 13 + rand() * 10;
     }
     if (pendingWhisperAt && now >= pendingWhisperAt) {
       pendingWhisperAt = 0;
       var dur = whisper(ctx, master, pendingSide, false);
       // Two inverted echoes return from the opposite ear, mirrored
       // and reversed, each quieter, each severed mid-swell.
-      invertedEcho(ctx, master, -pendingSide, dur + 0.35, 0.075, 1.7);
-      invertedEcho(ctx, master, pendingSide, dur + 2.3, 0.045, 2.0);
+      invertedEcho(ctx, master, -pendingSide, dur + 0.3, 0.12, 2.2);
+      invertedEcho(ctx, master, pendingSide, dur + 2.8, 0.09, 2.4);
       // Sometimes it answers itself from the other ear, lower.
       if (rand() < 0.45) {
         answerSide = -pendingSide;
-        nextAnswerAt = now + dur + 0.4 + rand() * 1.2;
+        nextAnswerAt = now + dur + 5.6 + rand() * 1.2;
       }
     }
     if (nextAnswerAt && now >= nextAnswerAt) {
       nextAnswerAt = 0;
       var answerDur = whisper(ctx, master, answerSide, true);
-      invertedEcho(ctx, master, -answerSide, answerDur + 0.3, 0.055, 1.8);
+      invertedEcho(ctx, master, -answerSide, answerDur + 0.3, 0.1, 2.2);
     }
     if (now >= nextHeartbeatAt) {
       var roll = rand();
@@ -587,7 +619,7 @@
     drone(ctx, bed);
     sea(ctx, bed);
     shepard(ctx, bed, gen);
-    nextWhisperAt = ctx.currentTime + 1.8;
+    nextWhisperAt = ctx.currentTime + 3.4; // after the 2.5 s fade-in
     nextAnswerAt = 0;
     pendingWhisperAt = 0;
     nextHeartbeatAt = ctx.currentTime + 4.5;
