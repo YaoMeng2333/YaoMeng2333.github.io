@@ -1,7 +1,10 @@
-// Yōmu Journal 极客实验室 WebGPU 实验（第一方实现，零依赖）。
-// 原生 navigator.gpu + WGSL compute/render 管线：compute 着色器逐帧
-// 更新轨道粒子星云，render 管线以实例化四边形加色混合绘制。
-// 仅在实验室开关开启时懒加载，不进首屏。许可证：本文件为项目自有代码。
+// Yōmu Journal 极客实验室粒子星云实验（第一方实现，零依赖）。
+// 首选原生 navigator.gpu + WGSL compute/render 管线：compute 着色器
+// 逐帧更新轨道粒子星云，render 管线以实例化四边形加色混合绘制。
+// WebGPU 不可用时（Firefox 仍在分平台推出）自动降级为同种子数学的
+// WebGL 点精灵版并如实上报 'webgl' 状态，绝不冒充 WebGPU；两者都
+// 不可用才上报 unsupported/error。仅在实验室开关开启时懒加载，
+// 不进首屏。许可证：本文件为项目自有代码。
 (function () {
   'use strict';
 
@@ -68,6 +71,72 @@
     '}',
   ].join('\n');
 
+  // WebGL edition (Firefox path): same spiral-arm seed math as the
+  // WGSL compute shader, evaluated in the vertex shader; point
+  // sprites with radial falloff, additive blending. GLSL ES 1.00 so
+  // both WebGL1 and WebGL2 contexts accept it.
+  var WEBGL_VS = [
+    'attribute vec4 seed;', // angle, radius, speed, size
+    'uniform float uTime;',
+    'uniform float uAspect;',
+    'uniform float uPhase;',
+    'uniform float uStrength;',
+    'uniform float uHeight;',
+    'uniform vec2 uPointer;',
+    'varying float vMix;',
+    'varying float vTwinkle;',
+    'void main() {',
+    '  float aspect = max(uAspect, 0.2);',
+    '  float ang = seed.x + uPhase + uTime * seed.z;',
+    '  float wobble = 1.0 + 0.09 * sin(uTime * 0.7 + seed.x * 3.0);',
+    '  float r = seed.y * wobble;',
+    '  vec2 pos = vec2(cos(ang) * r / aspect, sin(ang) * r * 0.62);',
+    '  if (uStrength > 0.001) {',
+    '    vec2 pointer = vec2(uPointer.x / aspect, uPointer.y);',
+    '    vec2 d = pos - pointer;',
+    '    float dist = max(length(d), 0.001);',
+    '    float fall = uStrength * exp(-dist * dist * 5.0);',
+    '    pos += (d / dist) * fall * 0.16',
+    '      + vec2(-d.y, d.x) / dist * fall * 0.11;',
+    '  }',
+    '  vMix = clamp(seed.y * 1.2, 0.0, 1.0);',
+    '  vTwinkle = 0.75 + 0.25 * sin(uTime * 2.0 + seed.x * 7.0);',
+    '  gl_Position = vec4(pos, 0.0, 1.0);',
+    '  gl_PointSize = clamp(seed.w * vTwinkle * uHeight, 1.0, 64.0);',
+    '}',
+  ].join('\n');
+
+  var WEBGL_FS = [
+    'precision mediump float;',
+    'uniform vec3 uPrimary;',
+    'uniform vec3 uTertiary;',
+    'varying float vMix;',
+    'varying float vTwinkle;',
+    'void main() {',
+    '  vec2 uv = gl_PointCoord * 2.0 - 1.0;',
+    '  float d2 = dot(uv, uv);',
+    '  if (d2 > 1.0) discard;',
+    '  float fall = pow(1.0 - d2, 2.0) * vTwinkle;',
+    '  vec3 color = mix(uPrimary, uTertiary, vMix);',
+    '  gl_FragColor = vec4(color * fall * 0.85, fall);',
+    '}',
+  ].join('\n');
+
+  // Spiral-arm nebula seeds shared by both backends:
+  // angle, radius, speed, size per particle.
+  function makeSeeds(count) {
+    var seeds = new Float32Array(count * 4);
+    for (var i = 0; i < count; i++) {
+      var arm = (i % 3) * ((Math.PI * 2) / 3);
+      var radius = Math.pow(Math.random(), 0.65) * 0.92 + 0.04;
+      seeds[i * 4] = arm + radius * 2.6 + (Math.random() - 0.5) * 0.55;
+      seeds[i * 4 + 1] = radius;
+      seeds[i * 4 + 2] = (0.05 + Math.random() * 0.1) / (0.35 + radius);
+      seeds[i * 4 + 3] = 0.004 + Math.random() * 0.011;
+    }
+    return seeds;
+  }
+
   function hexToRgb(hex, fallback) {
     var m = /^#?([0-9a-fA-F]{6})$/.exec(String(hex || ''));
     if (!m) return fallback;
@@ -105,6 +174,12 @@
     var buffers = [];
     var resizeObserver = null;
     var started = false;
+    // WebGL fallback state (Firefox edition).
+    var gl = null;
+    var glProgram = null;
+    var glShaders = [];
+    var glBuffer = null;
+    var fallbackAttempted = false;
 
     var pointerX = 0;
     var pointerY = 0;
@@ -135,6 +210,211 @@
         try { device.destroy(); } catch (_) {}
         device = null;
       }
+    }
+
+    function teardownCanvas() {
+      if (!canvas) return;
+      canvas.removeEventListener('pointermove', onPointerMove);
+      canvas.removeEventListener('pointerdown', onPointerDown);
+      canvas.removeEventListener('pointerup', onPointerUp);
+      canvas.removeEventListener('pointercancel', onPointerUp);
+      canvas.removeEventListener('pointerleave', onPointerLeave);
+      canvas.removeEventListener('webglcontextlost', onGlContextLost);
+      canvas.remove();
+      canvas = null;
+    }
+
+    function cleanupGl() {
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0;
+      if (gl) {
+        if (glBuffer) { try { gl.deleteBuffer(glBuffer); } catch (_) {} }
+        glShaders.forEach(function (sh) {
+          try { gl.deleteShader(sh); } catch (_) {}
+        });
+        if (glProgram) { try { gl.deleteProgram(glProgram); } catch (_) {} }
+        var lose = null;
+        try { lose = gl.getExtension('WEBGL_lose_context'); } catch (_) {}
+        if (lose) { try { lose.loseContext(); } catch (_) {} }
+      }
+      glBuffer = null;
+      glShaders = [];
+      glProgram = null;
+      gl = null;
+      teardownCanvas();
+    }
+
+    function onGlContextLost(e) {
+      // No second fallback: WebGL was already the fallback. Stop the
+      // loop and report honestly instead of spinning on a dead context.
+      try { e.preventDefault(); } catch (_) {}
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0;
+      started = false;
+      if (!disposed) setStatus('lost');
+    }
+
+    // WebGL nebula: identical seeds/interaction, point-sprite render.
+    // Returns false (leaving no canvas behind) when WebGL is unusable.
+    function startWebGl() {
+      if (disposed) return false;
+      teardownCanvas();
+      var c = document.createElement('canvas');
+      c.style.display = 'block';
+      c.style.width = '100%';
+      c.style.height = '100%';
+      c.style.touchAction = 'pan-y';
+      host.appendChild(c);
+      var g = null;
+      try {
+        g = c.getContext('webgl2', { alpha: false, antialias: false }) ||
+            c.getContext('webgl', { alpha: false, antialias: false });
+      } catch (_) { g = null; }
+      if (!g) { c.remove(); return false; }
+      canvas = c;
+      gl = g;
+
+      function compile(type, source) {
+        var sh = g.createShader(type);
+        if (!sh) return null;
+        g.shaderSource(sh, source);
+        g.compileShader(sh);
+        if (!g.getShaderParameter(sh, g.COMPILE_STATUS)) {
+          g.deleteShader(sh);
+          return null;
+        }
+        glShaders.push(sh);
+        return sh;
+      }
+      var vs = compile(g.VERTEX_SHADER, WEBGL_VS);
+      var fs = compile(g.FRAGMENT_SHADER, WEBGL_FS);
+      glProgram = vs && fs ? g.createProgram() : null;
+      if (glProgram) {
+        g.attachShader(glProgram, vs);
+        g.attachShader(glProgram, fs);
+        g.linkProgram(glProgram);
+        if (!g.getProgramParameter(glProgram, g.LINK_STATUS)) {
+          g.deleteProgram(glProgram);
+          glProgram = null;
+        }
+      }
+      if (!glProgram) { cleanupGl(); return false; }
+      g.useProgram(glProgram);
+
+      var tier = particleTier();
+      var count = Math.min(tier.count, 20000);
+      var dpr = Math.min(tier.dpr, 1.5);
+      var drawCount = count;
+      glBuffer = g.createBuffer();
+      if (!glBuffer) { cleanupGl(); return false; }
+      g.bindBuffer(g.ARRAY_BUFFER, glBuffer);
+      g.bufferData(g.ARRAY_BUFFER, makeSeeds(count), g.STATIC_DRAW);
+      var seedLoc = g.getAttribLocation(glProgram, 'seed');
+      if (seedLoc < 0) { cleanupGl(); return false; }
+      g.enableVertexAttribArray(seedLoc);
+      g.vertexAttribPointer(seedLoc, 4, g.FLOAT, false, 0, 0);
+      var uni = {};
+      ['uTime', 'uAspect', 'uPhase', 'uStrength', 'uHeight',
+       'uPointer', 'uPrimary', 'uTertiary'].forEach(function (name) {
+        uni[name] = g.getUniformLocation(glProgram, name);
+      });
+      g.disable(g.DEPTH_TEST);
+      g.enable(g.BLEND);
+      g.blendFunc(g.ONE, g.ONE);
+
+      var startTime = performance.now();
+      var lastFrameAt = startTime;
+      var slowFrames = 0;
+
+      function drawGl(timeSeconds) {
+        if (disposed || !gl || !canvas) return;
+        pointerStrength += (pointerTarget - pointerStrength) * 0.08;
+        if (!dragging) {
+          phase += phaseVelocity;
+          phaseVelocity *= 0.94;
+        }
+        g.viewport(0, 0, canvas.width, canvas.height);
+        g.clearColor(primary[0] * 0.05, primary[1] * 0.05,
+                     primary[2] * 0.09, 1);
+        g.clear(g.COLOR_BUFFER_BIT);
+        g.uniform1f(uni.uTime, reduceMotion ? 12 : timeSeconds);
+        g.uniform1f(uni.uAspect,
+                    canvas.height > 0 ? canvas.width / canvas.height : 1);
+        g.uniform1f(uni.uPhase, phase);
+        g.uniform1f(uni.uStrength, reduceMotion ? 0 : pointerStrength);
+        g.uniform1f(uni.uHeight, canvas.height);
+        g.uniform2f(uni.uPointer, pointerX, pointerY);
+        g.uniform3f(uni.uPrimary, primary[0], primary[1], primary[2]);
+        g.uniform3f(uni.uTertiary, tertiary[0], tertiary[1], tertiary[2]);
+        g.drawArrays(g.POINTS, 0, drawCount);
+      }
+      function resizeGl() {
+        if (!canvas || disposed) return;
+        var w = Math.max(1, Math.round(canvas.clientWidth * dpr));
+        var h = Math.max(1, Math.round(canvas.clientHeight * dpr));
+        if (canvas.width !== w || canvas.height !== h) {
+          canvas.width = w;
+          canvas.height = h;
+          if (reduceMotion) drawGl(0);
+        }
+      }
+      frame = function (now) {
+        raf = 0;
+        if (disposed || document.hidden || !gl) return;
+        var dt = now - lastFrameAt;
+        lastFrameAt = now;
+        if (dt > 34 && drawCount > 2500) {
+          if (++slowFrames >= 45) {
+            drawCount = Math.max(2500, Math.floor(drawCount / 2));
+            slowFrames = 0;
+          }
+        } else if (slowFrames > 0) {
+          slowFrames--;
+        }
+        drawGl((now - startTime) / 1000);
+        if (!disposed && gl) raf = requestAnimationFrame(frame);
+      };
+
+      canvas.addEventListener('webglcontextlost', onGlContextLost);
+      if (!reduceMotion) {
+        canvas.addEventListener('pointermove', onPointerMove);
+        canvas.addEventListener('pointerdown', onPointerDown);
+        canvas.addEventListener('pointerup', onPointerUp);
+        canvas.addEventListener('pointercancel', onPointerUp);
+        canvas.addEventListener('pointerleave', onPointerLeave);
+        // Same listener reference: re-adding after a WebGPU start is
+        // a spec no-op, so visibility handling never double-fires.
+        document.addEventListener('visibilitychange', onVisibility);
+      }
+      if (resizeObserver) resizeObserver.disconnect();
+      if (typeof ResizeObserver !== 'undefined') {
+        resizeObserver = new ResizeObserver(resizeGl);
+        resizeObserver.observe(canvas);
+      } else {
+        resizeObserver = null;
+      }
+      resizeGl();
+      started = true;
+      if (reduceMotion) {
+        drawGl(0); // single static frame; resizeGl redraws as needed
+      } else {
+        raf = requestAnimationFrame(frame);
+      }
+      return true;
+    }
+
+    // Any WebGPU failure path lands here exactly once: try the WebGL
+    // edition, and only report the original status if that fails too.
+    function fallbackOr(status) {
+      if (disposed) return;
+      if (!fallbackAttempted) {
+        fallbackAttempted = true;
+        var ok = false;
+        try { ok = startWebGl(); } catch (_) { ok = false; }
+        if (ok) { setStatus('webgl'); return; }
+        cleanupGl();
+      }
+      setStatus(status);
     }
 
     function onPointerMove(e) {
@@ -188,21 +468,14 @@
         resizeObserver.disconnect();
         resizeObserver = null;
       }
-      if (canvas) {
-        canvas.removeEventListener('pointermove', onPointerMove);
-        canvas.removeEventListener('pointerdown', onPointerDown);
-        canvas.removeEventListener('pointerup', onPointerUp);
-        canvas.removeEventListener('pointercancel', onPointerUp);
-        canvas.removeEventListener('pointerleave', onPointerLeave);
-        canvas.remove();
-        canvas = null;
-      }
+      cleanupGl();
+      teardownCanvas();
       cleanupGpu();
     }
 
     async function init() {
       if (!navigator.gpu) {
-        setStatus('unsupported');
+        fallbackOr('unsupported');
         return;
       }
       var adapter;
@@ -213,7 +486,7 @@
       }
       if (disposed) return;
       if (!adapter) {
-        setStatus('unsupported');
+        fallbackOr('unsupported');
         return;
       }
       try {
@@ -226,20 +499,20 @@
         return;
       }
       if (!device) {
-        setStatus('error');
+        fallbackOr('error');
         return;
       }
       device.lost.then(function (info) {
         if (disposed || (info && info.reason === 'destroyed')) return;
-        // Real device loss: stop rendering, release what remains, and
-        // tell the host so it can show the honest fallback message.
+        // Real device loss: release what remains and switch to the
+        // WebGL edition; 'lost' is reported only if that fails too.
         cleanupGpu();
-        setStatus('lost');
+        fallbackOr('lost');
       });
       device.onuncapturederror = function () {
         if (disposed) return;
         cleanupGpu();
-        setStatus('error');
+        fallbackOr('error');
       };
 
       canvas = document.createElement('canvas');
@@ -251,12 +524,10 @@
       context = canvas.getContext('webgpu');
       if (!context) {
         // e.g. Firefox exposing navigator.gpu without a usable canvas
-        // context: remove the dead canvas so only the honest overlay
-        // message remains, never a blank box.
-        canvas.remove();
-        canvas = null;
+        // context: drop the dead canvas and run the WebGL edition.
+        teardownCanvas();
         cleanupGpu();
-        setStatus('unsupported');
+        fallbackOr('unsupported');
         return;
       }
       var format = navigator.gpu.getPreferredCanvasFormat();
@@ -266,16 +537,7 @@
       var count = tier.count;
       var drawCount = count;
 
-      var seeds = new Float32Array(count * 4);
-      for (var i = 0; i < count; i++) {
-        // Spiral-arm nebula: three arms, radius biased toward the rim.
-        var arm = (i % 3) * ((Math.PI * 2) / 3);
-        var radius = Math.pow(Math.random(), 0.65) * 0.92 + 0.04;
-        seeds[i * 4] = arm + radius * 2.6 + (Math.random() - 0.5) * 0.55;
-        seeds[i * 4 + 1] = radius;
-        seeds[i * 4 + 2] = (0.05 + Math.random() * 0.1) / (0.35 + radius);
-        seeds[i * 4 + 3] = 0.004 + Math.random() * 0.011;
-      }
+      var seeds = makeSeeds(count);
       var seedBuffer = device.createBuffer({
         size: seeds.byteLength,
         usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
@@ -343,8 +605,9 @@
         return;
       }
       if (validationError) {
+        teardownCanvas();
         cleanupGpu();
-        setStatus('error');
+        fallbackOr('error');
         return;
       }
 
@@ -462,8 +725,9 @@
 
     init().catch(function () {
       if (disposed) return;
+      teardownCanvas();
       cleanupGpu();
-      setStatus('error');
+      fallbackOr('error');
     });
 
     return { dispose: dispose };
