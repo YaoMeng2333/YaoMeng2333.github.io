@@ -370,35 +370,41 @@ function mount(host, mode, opts) {
       map: fleshTex, bumpMap: fleshTex, bumpScale: 0.6,
       color: 0xc2dcc9, emissive: 0x03130b, emissiveIntensity: 0.7,
       roughness: 0.58, metalness: 0.05, flatShading: true,
-      transparent: true, opacity: 0.84,
+      transparent: true, opacity: 0.62,
     });
     const fleshDark = new THREE.MeshStandardMaterial({
       map: fleshTex, bumpMap: fleshTex, bumpScale: 0.8,
       color: 0x7d9c88, emissive: 0x020d07, emissiveIntensity: 0.7,
       roughness: 0.72, flatShading: true,
-      transparent: true, opacity: 0.88,
+      transparent: true, opacity: 0.68,
     });
     const wingMat = new THREE.MeshStandardMaterial({
       map: wingTex, bumpMap: wingTex, bumpScale: 0.35,
       color: 0xd6e8da, emissive: 0x0f3d26, emissiveIntensity: 1.5,
-      roughness: 0.66, transparent: true, opacity: 0.86,
+      roughness: 0.66, transparent: true, opacity: 0.44,
       side: THREE.DoubleSide,
     });
     const boneMat = new THREE.MeshStandardMaterial({
       color: 0x4c5a4a, emissive: 0x101a12, emissiveIntensity: 0.6,
       roughness: 0.42, flatShading: true,
-      transparent: true, opacity: 0.92,
+      transparent: true, opacity: 0.74,
     });
     const mawMat = new THREE.MeshBasicMaterial({ color: 0x010604 });
     const eyeballMat = new THREE.MeshStandardMaterial({
       map: eyeTex, roughness: 0.16, metalness: 0.0,
       emissive: 0x40080e, emissiveIntensity: 0.85,
-      transparent: true, opacity: 0.97,
+      transparent: true, opacity: 0.90,
     });
     const corneaMat = new THREE.MeshStandardMaterial({
       color: 0xcfe8da, roughness: 0.05, metalness: 0.1,
       transparent: true, opacity: 0.16, depthWrite: false,
     });
+    // Presence stack (never impair browsing, layered): background-
+    // layer opacities, edge peek with centre clear, scroll retreat,
+    // gaze reveal, abyssal breathing. Base opacities captured once;
+    // the frame loop scales them by one bounded presence factor.
+    const presenceMats = [flesh, fleshDark, wingMat, boneMat, eyeballMat,
+      corneaMat].map((m) => [m, m.opacity]);
 
     // Noise-displace a geometry along its normals: ancient, irregular,
     // never a smooth toy sphere. Deterministic fbm-ish sine hash.
@@ -487,8 +493,9 @@ function mount(host, mode, opts) {
     const suckerGeo = new THREE.CylinderGeometry(1, 0.72, 0.32, 12);
     const suckerMat = new THREE.MeshStandardMaterial({
       color: 0x42584a, emissive: 0x0a1a10, emissiveIntensity: 0.7,
-      roughness: 0.5, transparent: true, opacity: 0.9,
+      roughness: 0.5, transparent: true, opacity: 0.72,
     });
+    presenceMats.push([suckerMat, suckerMat.opacity]);
     function tentacle(root, len, radius, phase, droop) {
       const joints = [];
       let parent = root;
@@ -769,8 +776,14 @@ function mount(host, mode, opts) {
       const vast = i % 9 === 0;
       const radius = vast ? 2.5 + rnd() * 0.9 : 0.55 + rnd() * 0.95;
       const e = makeEye(radius, vast ? 1.02 : 1.24 + rnd() * 0.26);
+      let ex = r * Math.sin(ph) * Math.cos(th);
+      const aspect0 = window.innerWidth / Math.max(window.innerHeight, 1);
+      const minEdgeX = 3.4 * aspect0 + 1.2; // peek from edges, centre clear
+      if (Math.abs(ex) < minEdgeX) {
+        ex = (ex < 0 ? -1 : 1) * (minEdgeX + Math.abs(ex) * 0.35);
+      }
       e.g.position.set(
-        r * Math.sin(ph) * Math.cos(th),
+        ex,
         r * Math.cos(ph) * 0.74,
         -Math.abs(r * Math.sin(ph) * Math.sin(th)) - 5,
       );
@@ -810,15 +823,32 @@ function mount(host, mode, opts) {
     world.add(snow);
 
     let elapsed = 0;
+    let retreat = 0; // 1 while scrolling, creeps back after
+    let gazeReveal = 0; // pointer straying to the peeking edge
+    let gazeFresh = 0;
     // Saccade gaze: the eyes do not glide politely; they jump, fixate,
     // jump again — toward the reader's pointer, mostly.
     let gaze = { x: 0, y: 0 };
     let gazeTarget = { x: 0, y: 0 };
     let nextSaccade = 0;
     beingAnim = {
+      noteScroll() { retreat = 1; },
+      notePointer() { gazeFresh = 1; },
       update(dt, pointer, stir) {
         elapsed += dt;
         const t = elapsed;
+        // Presence: background wash by default, fuller under a
+        // straying gaze, halved while scrolling, breathing slowly.
+        retreat *= Math.exp(-dt * 1.35);
+        gazeFresh *= Math.exp(-dt * 0.24);
+        const prox = Math.max(0, Math.min(1,
+          1 - Math.abs(pointer.x + 0.72) / 1.15));
+        gazeReveal += (prox * gazeFresh - gazeReveal) *
+          Math.min(1, dt * 3.2);
+        const presence = Math.max(0.16, Math.min(1,
+          (0.72 + 0.28 * gazeReveal) * (1 - 0.52 * retreat) *
+          (0.9 + 0.1 * Math.sin(t * 0.7))));
+        for (const [m, base] of presenceMats) m.opacity = base * presence;
         const amp = 1 + stir * 2.6; // a tap anywhere stirs it
         if (t >= nextSaccade) {
           nextSaccade = t + 0.7 + ((Math.sin(t * 12.9898) * 43758.5453) % 1 + 1) % 1 * 1.9;
@@ -830,9 +860,14 @@ function mount(host, mode, opts) {
         gaze.x += (gazeTarget.x - gaze.x) * Math.min(1, dt * 14);
         gaze.y += (gazeTarget.y - gaze.y) * Math.min(1, dt * 14);
         // Breathing + slow bob + lean toward the reader.
-        const breath = 1 + Math.sin(t * 0.5) * 0.02 + stir * 0.045;
+        const breath = (1 + Math.sin(t * 0.7) * 0.035 + stir * 0.045) * 0.86;
         being.scale.set(breath, breath, breath);
         being.position.y = -0.7 + Math.sin(t * 0.36) * 0.24;
+        // Edge peek: half out of the left edge, centre left clear
+        // for reading; scrolling drives it further into the deep.
+        const halfW = 8.16 * camera.aspect;
+        being.position.x = -halfW * (0.78 + 0.38 * retreat) +
+          Math.sin(t * 0.7) * 0.18;
         being.rotation.y += ((pointer.x * 0.3) - being.rotation.y) * 0.04;
         head.rotation.y += ((gaze.x * 0.42) - head.rotation.y) * 0.055;
         head.rotation.x += ((gaze.y * 0.26 + 0.06) - head.rotation.x) * 0.055;
@@ -890,12 +925,16 @@ function mount(host, mode, opts) {
   const el = renderer.domElement;
   function onDown(e) { dragging = true; lastX = e.clientX; lastY = e.clientY; }
   function onStir() { stir = 1; }
+  function onScrollRetreat() {
+    if (beingAnim && beingAnim.noteScroll) beingAnim.noteScroll();
+  }
   function onMove(e) {
     if (passive) {
       const nx = e.clientX / Math.max(window.innerWidth, 1) - 0.5;
       const ny = e.clientY / Math.max(window.innerHeight, 1) - 0.5;
       pointer.x = Math.max(-1, Math.min(1, nx * 2));
       pointer.y = Math.max(-1, Math.min(1, ny * 2));
+      if (beingAnim && beingAnim.notePointer) beingAnim.notePointer();
       const gain = mode === 'cthulhu' ? 0.3 : 0.85;
       targetRotY = nx * gain;
       targetRotX = ny * gain * 0.65;
@@ -911,6 +950,8 @@ function mount(host, mode, opts) {
     window.addEventListener('pointermove', onMove, { passive: true });
     if (mode === 'cthulhu') {
       window.addEventListener('pointerdown', onStir, { passive: true });
+      window.addEventListener('wheel', onScrollRetreat, { passive: true });
+      window.addEventListener('touchmove', onScrollRetreat, { passive: true });
     }
   } else {
     el.addEventListener('pointerdown', onDown);
@@ -982,6 +1023,8 @@ function mount(host, mode, opts) {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointerdown', onStir);
+      window.removeEventListener('wheel', onScrollRetreat);
+      window.removeEventListener('touchmove', onScrollRetreat);
       scene.traverse((obj) => {
         if (obj.geometry) obj.geometry.dispose();
         if (obj.material) {
