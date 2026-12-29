@@ -250,6 +250,11 @@
       host.appendChild(canvas);
       context = canvas.getContext('webgpu');
       if (!context) {
+        // e.g. Firefox exposing navigator.gpu without a usable canvas
+        // context: remove the dead canvas so only the honest overlay
+        // message remains, never a blank box.
+        canvas.remove();
+        canvas = null;
         cleanupGpu();
         setStatus('unsupported');
         return;
