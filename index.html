@@ -27,6 +27,10 @@
   <meta name="twitter:image" content="/og/default.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <style>
+    /* Drag-follow: never let the browser's own overscroll / pull-to-
+       refresh / touch scrolling compete with the Flutter canvas. */
+    html, body { overscroll-behavior: none; }
+    flutter-view, flt-glass-pane { touch-action: none; }
     /* Print: the Flutter canvas cannot paginate; point readers to the
        static article pages, which carry full print styles. */
     @media print {
@@ -114,6 +118,6 @@
       }, 1000);
     })();
   </script>
-  <script src="flutter_bootstrap.js?v=6d46ea47" async></script>
+  <script src="flutter_bootstrap.js?v=1f82c737" async></script>
 </body>
 </html>

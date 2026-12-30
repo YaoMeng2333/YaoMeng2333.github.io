@@ -975,11 +975,11 @@ function mount(host, mode, opts) {
   ro.observe(host);
   resize();
 
-  let raf = 0, running = true, rafPending = false;
+  let raf = 0, running = true, rafPending = false, onScreen = true;
   const clock = new THREE.Clock();
   function frame() {
     rafPending = false;
-    if (!running) return;
+    if (!running || !onScreen) return;
     raf = requestAnimationFrame(frame);
     rafPending = true;
     const dt = Math.min(clock.getDelta(), 0.05);
@@ -1011,6 +1011,16 @@ function mount(host, mode, opts) {
     else if (running && !rafPending) { clock.getDelta(); frame(); }
   }
   document.addEventListener('visibilitychange', onVis);
+  // Offscreen scenes (scrolled past) must not burn frame budget that
+  // the scroll itself needs.
+  const io = new IntersectionObserver((entries) => {
+    onScreen = entries.some((e) => e.isIntersecting);
+    if (onScreen && running && !rafPending && !document.hidden) {
+      clock.getDelta();
+      frame();
+    }
+  }, { rootMargin: '120px' });
+  io.observe(host);
 
   return {
     dispose() {
@@ -1018,6 +1028,7 @@ function mount(host, mode, opts) {
       cancelAnimationFrame(raf);
       rafPending = false;
       ro.disconnect();
+      io.disconnect();
       document.removeEventListener('visibilitychange', onVis);
       el.removeEventListener('pointerdown', onDown);
       window.removeEventListener('pointermove', onMove);
