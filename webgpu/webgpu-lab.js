@@ -154,8 +154,13 @@
   function particleTier() {
     var cores = navigator.hardwareConcurrency || 4;
     var mem = navigator.deviceMemory || 4;
-    if (cores >= 8 && mem >= 8) return { count: 30000, dpr: 2 };
-    if (cores >= 4 && mem >= 4) return { count: 14000, dpr: 1.5 };
+    // Round-5: cap raster DPR at the display's own pixel ratio.
+    // A DPR-1 desktop previously supersampled the nebula at 2x
+    // (4x fragments) for no visible gain; point size scales with
+    // canvas height, so the resting look is unchanged.
+    var displayDpr = window.devicePixelRatio || 1;
+    if (cores >= 8 && mem >= 8) return { count: 30000, dpr: Math.min(2, displayDpr) };
+    if (cores >= 4 && mem >= 4) return { count: 14000, dpr: Math.min(1.5, displayDpr) };
     return { count: 5000, dpr: 1 };
   }
 

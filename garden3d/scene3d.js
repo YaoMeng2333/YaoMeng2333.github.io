@@ -31,7 +31,14 @@ function mount(host, mode, opts) {
   const reduceMotion = !!opts.reduceMotion;
   const cores = navigator.hardwareConcurrency || 4;
   const mem = navigator.deviceMemory || 4;
-  const tier = cores >= 8 && mem >= 8 ? 2 : cores >= 4 && mem >= 4 ? 1 : 0;
+  // Round-5 pixel-ratio tiers (mirrors garden3d): phones cap at the
+  // balanced tier — a 2x full-screen WebGL canvas on a phone GPU
+  // burns the frame budget the scroll needs, for no visible gain
+  // on soft nebula/planet shading. FPS-adaptive downgrade below
+  // steps pixel ratio down further if sustained <30fps.
+  const mobile = Math.min(screen.width, screen.height) < 820;
+  const tier = cores >= 8 && mem >= 8 && !mobile ? 2 : cores >= 4 && mem >= 4 ? 1 : 0;
+  let pixelRatio = Math.min(window.devicePixelRatio || 1, [1, 1.5, 2][tier]);
 
   host.dataset.yomuScene = mode;
   host.style.position = 'relative';
@@ -41,7 +48,8 @@ function mount(host, mode, opts) {
   const passive = mode === 'nebula' || mode === 'cthulhu';
   if (passive) host.style.pointerEvents = 'none';
   if (!passive) host.style.touchAction = 'none';
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, [1, 1.5, 2][tier]));
+  renderer.setPixelRatio(pixelRatio);
+  host.dataset.yomuScenePixelRatio = String(pixelRatio);
   renderer.domElement.style.display = 'block';
   host.appendChild(renderer.domElement);
 
@@ -976,6 +984,7 @@ function mount(host, mode, opts) {
   resize();
 
   let raf = 0, running = true, rafPending = false, onScreen = true;
+  let fpsFrames = 0, fpsWindowStart = performance.now();
   const clock = new THREE.Clock();
   function frame() {
     rafPending = false;
@@ -998,6 +1007,24 @@ function mount(host, mode, opts) {
     world.rotation.y = rotY;
     world.rotation.x = rotX;
     renderer.render(scene, camera);
+    // FPS-adaptive pixel-ratio downgrade: sustained <30fps over a
+    // 3s window steps 2 -> 1.5 -> 1 (geometry/particles untouched,
+    // so the ritual scene itself never degrades, only raster res).
+    if (!reduceMotion && pixelRatio > 1) {
+      fpsFrames++;
+      const now = performance.now();
+      if (now - fpsWindowStart > 3000) {
+        const fps = fpsFrames / ((now - fpsWindowStart) / 1000);
+        fpsFrames = 0;
+        fpsWindowStart = now;
+        if (fps < 30) {
+          pixelRatio = pixelRatio > 1.5 ? 1.5 : 1;
+          renderer.setPixelRatio(pixelRatio);
+          host.dataset.yomuScenePixelRatio = String(pixelRatio);
+          resize();
+        }
+      }
+    }
     if (reduceMotion) {
       staticFrameDrawn = true;
       running = false;
